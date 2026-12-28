@@ -1,12 +1,36 @@
 
 const express = require('express');
+const mongoose = require('mongoose');
 const app = express();
 app.get('/', (req, res) => res.send('NOXEN TG BOT is running'));
 app.listen(process.env.PORT || 3000);
 
 const TOKEN = process.env.BOT_TOKEN;
+const MONGO_URI = process.env.MONGODB_URI || process.env.MONGO_URI || process.env.DATABASE_URL;
 let offset = 0;
 const players = {}, battles = {};
+
+const Player = mongoose.model('Player', new mongoose.Schema({
+  _id: String,
+  data: Object
+}, { versionKey: false }));
+
+async function connectDB() {
+  if (!MONGO_URI) throw new Error('MONGODB_URI no dey Render Environment');
+  await mongoose.connect(MONGO_URI);
+  const saved = await Player.find().lean();
+  for (const p of saved) players[p._id] = p.data;
+  console.log('MongoDB connected, players loaded:', saved.length);
+}
+
+async function savePlayer(id) {
+  if (!players[id]) return;
+  await Player.updateOne(
+    { _id: String(id) },
+    { $set: { data: players[id] } },
+    { upsert: true }
+  );
+}
 
 const monsters = [
   { name:'Goblin', hp:40, atk:8, exp:15, gold:20 },
@@ -139,126 +163,18 @@ async function handle(update) {
   const u = getPlayer(from.id, from.first_name);
   const text = msg.text;
 
-  if (cb) {
-    const data = cb.data;
-    await api('answerCallbackQuery', { callback_query_id: cb.id });
+  try {
+    if (cb) {
+      const data = cb.data;
+      await api('answerCallbackQuery', { callback_query_id: cb.id });
 
-    if (data === 'menu_hunt') return startBattle(chatId, u, from.id);
-    if (data === 'menu_profile') return edit(chatId, msg.message_id, profileText(u), menuButtons());
-    if (data === 'menu_shop') return edit(chatId, msg.message_id, shopText(u), shopButtons(u));
-    if (data === 'menu_skills') return edit(chatId, msg.message_id, skillsText(u), menuButtons());
-    if (data === 'menu_class') return edit(chatId, msg.message_id, 'Choose your class:', classButtons());
-    if (data === 'menu_heal') return edit(chatId, msg.message_id, healPlayer(u), menuButtons());
-    if (data === 'menu_daily') return edit(chatId, msg.message_id, claimDaily(u), menuButtons());
+      if (data === 'menu_hunt') return await startBattle(chatId, u, from.id);
+      if (data === 'menu_profile') return await edit(chatId, msg.message_id, profileText(u), menuButtons());
+      if (data === 'menu_shop') return await edit(chatId, msg.message_id, shopText(u), shopButtons(u));
+      if (data === 'menu_skills') return await edit(chatId, msg.message_id, skillsText(u), menuButtons());
+      if (data === 'menu_class') return await edit(chatId, msg.message_id, 'Choose your class:', classButtons());
+      if (data === 'menu_heal') return await edit(chatId, msg.message_id, healPlayer(u), menuButtons());
+      if (data === 'menu_daily') return await edit(chatId, msg.message_id, claimDaily(u), menuButtons());
 
-    if (data === 'buy_potion') {
-      if (u.gold < 30) return edit(chatId, msg.message_id, '[SYSTEM] You need 30 Gold.\n\n' + shopText(u), shopButtons(u));
-      u.gold -= 30; u.potions++;
-      return edit(chatId, msg.message_id, '✅ Bought 1 Potion!\n\n' + shopText(u), shopButtons(u));
-    }
-
-    if (data === 'run') {
-      delete battles[from.id];
-      return edit(chatId, msg.message_id, '🏃 You escaped!', menuButtons());
-    }
-
-    if (data === 'potion') {
-      const m = battles[from.id];
-      if (!m) return edit(chatId, msg.message_id, 'No active battle. Use /hunt', menuButtons());
-      if (u.potions < 1) return edit(chatId, msg.message_id, '[SYSTEM] You have no potions. Buy one in /shop\n\n' + battleText(u,m), battleButtons(u));
-      u.potions--;
-      u.hp = Math.min(u.maxHp, u.hp + 50);
-      return edit(chatId, msg.message_id, '🧪 You used a Potion and healed 50 HP!\n\n' + battleText(u,m), battleButtons(u));
-    }
-
-    if (data === 'attack' || data === 'skill') {
-      const m = battles[from.id];
-      if (!m) return edit(chatId, msg.message_id, 'No active battle. Use /hunt', menuButtons());
-      let dmg, label;
-      if (data === 'skill') {
-        const s = skills[u.class];
-        if (u.mp < s.mp) return edit(chatId, msg.message_id, `[SYSTEM] Not enough MP. ${s.name} needs ${s.mp} MP.\n\n` + battleText(u,m), battleButtons(u));
-        u.mp -= s.mp;
-        dmg = Math.floor(u.atk * s.mult) + Math.floor(Math.random()*6);
-        label = `✨ ${s.name} dealt ${dmg} damage!`;
-        if (u.class === 'Tank') u.hp = Math.min(u.maxHp, u.hp + 15);
-      } else {
-        dmg = u.atk + Math.floor(Math.random()*6);
-        label = `⚔️ You dealt ${dmg} damage!`;
-        u.mp = Math.min(u.maxMp, u.mp + 5);
-      }
-      m.hp -= dmg;
-      if (m.hp <= 0) {
-        delete battles[from.id];
-        u.xp += m.exp; u.gold += m.gold;
-        let extra = '';
-        while (u.xp >= u.level*100) {
-          u.xp -= u.level*100; u.level++; u.maxHp += 20; u.maxMp += 10;
-          u.hp = u.maxHp; u.mp = u.maxMp; u.atk += 3;
-          extra += `\n🎉 Level up! You are now Level ${u.level}`;
-        }
-        return edit(chatId, msg.message_id,
-          `${label}\n✅ You defeated ${m.name}!\n+${m.exp} XP\n+${m.gold} Gold${extra}`, menuButtons());
-      }
-      const monsterDmg = m.atk + Math.floor(Math.random()*4);
-      u.hp -= monsterDmg;
-      if (u.hp <= 0) {
-        u.hp = u.maxHp; u.mp = u.maxMp; u.gold = Math.max(0, u.gold-20);
-        delete battles[from.id];
-        return edit(chatId, msg.message_id, '💀 You died! You lost 20 Gold. HP restored.', menuButtons());
-      }
-      return edit(chatId, msg.message_id,
-        `${label}\n💥 ${m.name} dealt ${monsterDmg} damage!\n\n` + battleText(u,m), battleButtons(u));
-    }
-
-    if (data.startsWith('class_')) {
-      const c = classes[Number(data.split('_')[1])];
-      if (u.class === c.name)
-        return edit(chatId, msg.message_id, `You are already a ${c.name}.`, classButtons());
-      if (u.gold < c.price)
-        return edit(chatId, msg.message_id, `[SYSTEM] You need ${c.price} Gold.`, classButtons());
-      u.gold -= c.price;
-      u.class = c.name; u.maxHp = c.hp; u.hp = c.hp; u.atk = c.atk;
-      return edit(chatId, msg.message_id, `✅ You are now a ${c.name}!`, menuButtons());
-    }
-    return;
-  }
-
-  if (!text) return;
-  const cmd = text.trim().split(' ')[0].split('@')[0].toLowerCase();
-
-  if (cmd === '/start' || cmd === '/menu') return send(chatId, menuText(u), menuButtons());
-  if (cmd === '/hunt') return startBattle(chatId, u, from.id);
-  if (cmd === '/profile') return send(chatId, profileText(u), menuButtons());
-  if (cmd === '/class') return send(chatId, 'Choose your class:', classButtons());
-  if (cmd === '/shop') return send(chatId, shopText(u), shopButtons(u));
-  if (cmd === '/skills') return send(chatId, skillsText(u), menuButtons());
-  if (cmd === '/heal') return send(chatId, healPlayer(u), menuButtons());
-  if (cmd === '/daily') return send(chatId, claimDaily(u), menuButtons());
-  if (cmd === '/potion') {
-    if (u.potions < 1) return send(chatId, '[SYSTEM] You have no potions. Buy one in /shop');
-    u.potions--; u.hp = Math.min(u.maxHp, u.hp + 50);
-    return send(chatId, `🧪 Healed 50 HP! HP: ${u.hp}/${u.maxHp}`);
-  }
-}
-
-async function poll() {
-  while (true) {
-    try {
-      const r = await fetch(`https://api.telegram.org/bot${TOKEN}/getUpdates?timeout=30&offset=${offset}`);
-      const data = await r.json();
-      if (!data.ok) console.log('Telegram error:', data.description);
-      for (const update of data.result || []) {
-        offset = update.update_id + 1;
-        console.log('Update received:', JSON.stringify(update));
-        handle(update).catch(console.error);
-      }
-    } catch (e) {
-      console.error(e);
-      await new Promise(r => setTimeout(r, 3000));
-    }
-  }
-}
-
-console.log('Telegram bot started');
-poll();
+      if (data === 'buy_potion') {
+        if (u.gold < 30) return await edit(chatId, msg.message_id, '[SYSTEM] You need 30 Gold.\n\n' + shopText(u), shopButtons
