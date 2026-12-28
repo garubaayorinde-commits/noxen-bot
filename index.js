@@ -11,7 +11,71 @@ const monsters = [
   { name:'Wolf', hp:55, atk:11, exp:20, gold:25 },
   { name:'Skeleton', hp:70, atk:13, exp:28, gold:35 },
   { name:'Stone Golem', hp:110, atk:16, exp:45, gold:60 }
-];
+];  if (!text) return;
+
+  if (text === '/start') {
+    return send(chatId,
+`⚔️ Welcome to Hunter Arena, ${u.name}!
+
+Class: ${u.class}
+Level: ${u.level}
+Gold: ${u.gold}
+
+Commands:
+/hunt - Fight monster
+/profile - View stats
+/class - Change class
+/heal - Heal for 20 Gold`);
+  }
+
+  if (text === '/hunt') {
+    const m = monsters[Math.floor(Math.random() * monsters.length)];
+    battles[chatId] = { ...m };
+    return send(chatId, battleText(u, battles[chatId]), battleButtons());
+  }
+
+  if (text === '/profile') {
+    return send(chatId,
+`👤 ${u.name}
+Class: ${u.class}
+Level: ${u.level}
+XP: ${u.xp}/${u.level * 100}
+HP: ${u.hp}/${u.maxHp}
+ATK: ${u.atk}
+Gold: ${u.gold}`);
+  }
+
+  if (text === '/class') {
+    return send(chatId, 'Choose your class:', classButtons());
+  }
+
+  if (text === '/heal') {
+    if (u.gold < 20) return send(chatId, '[SYSTEM] Need 20 Gold to heal.');
+    u.gold -= 20;
+    u.hp = u.maxHp;
+    save();
+    return send(chatId, '❤️ Fully healed!');
+  }
+}
+
+async function poll() {
+  while (true) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${TOKEN}/getUpdates?timeout=30&offset=${offset}`);
+      const data = await res.json();
+      for (const update of data.result || []) {
+        offset = update.update_id + 1;
+        handle(update).catch(console.error);
+      }
+    } catch (e) {
+      console.error(e);
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
+}
+
+console.log('Telegram bot started');
+poll();
 const weapons = [
   { name:'Fists', dmg:0, price:0 },
   { name:'Wooden Sword', dmg:5, price:50 },
