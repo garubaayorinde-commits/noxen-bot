@@ -45,3 +45,59 @@ function send(chatId, text, kb) {
 function edit(chatId, messageId, text, kb) {
   return api('editMessageText', { chat_id:chatId, message_id:messageId, text, reply_markup:kb });
 }
+function battleButtons() {
+  return { inline_keyboard:[[
+    { text:'⚔️ Attack', callback_data:'attack' },
+    { text:'🏃 Run', callback_data:'run' }
+  ]]};
+}
+function classButtons() {
+  return { inline_keyboard: classes.map((c,i)=>[
+    { text:`${c.name} - ${c.price} Gold`, callback_data:'class_'+i }
+  ])};
+}
+function battleText(u,m) {
+  return `⚔️ ${m.name}\nHP: ${m.hp}\n\n👤 ${u.name} (${u.class})\nHP: ${u.hp}/${u.maxHp}`;
+}
+
+async function handle(update) {
+  const cb = update.callback_query;
+  const msg = cb ? cb.message : update.message;
+  if (!msg) return;
+  const chatId = msg.chat.id;
+  const from = cb ? cb.from : msg.from;
+  const u = getPlayer(from.id, from.first_name);
+  const text = msg.text;
+
+  if (cb) {
+    const data = cb.data;
+    await api('answerCallbackQuery', { callback_query_id: cb.id });
+
+    if (data === 'run') {
+      delete battles[chatId];
+      return edit(chatId, msg.message_id, '🏃 You escaped!');
+    }
+
+    if (data === 'attack') {
+      const m = battles[chatId];
+      if (!m) return edit(chatId, msg.message_id, 'No battle. Use /hunt');
+      m.hp -= u.atk + Math.floor(Math.random()*6);
+      if (m.hp <= 0) {
+        delete battles[chatId];
+        u.xp += m.exp; u.gold += m.gold;
+        let extra = '';
+        if (u.xp >= u.level*100) {
+          u.xp = 0; u.level++; u.maxHp += 20; u.hp = u.maxHp; u.atk += 3;
+          extra = `\n🎉 Level up! Level ${u.level}`;
+        }
+        return edit(chatId, msg.message_id,
+          `✅ You defeated ${m.name}!\n+${m.exp} XP\n+${m.gold} Gold${extra}`);
+      }
+      u.hp -= m.atk;
+      if (u.hp <= 0) {
+        u.hp = u.maxHp; u.gold = Math.max(0, u.gold-20);
+        delete battles[chatId];
+        return edit(chatId, msg.message_id, '💀 You died! Lost 20 Gold. HP restored.');
+      }
+      return edit(chatId, msg.message_id, battleText(u,m), battleButtons());
+    }
