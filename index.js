@@ -1,5 +1,3 @@
-
- 
 const express = require('express');
 const app = express();
 app.get('/', (req, res) => res.send('NOXEN TG BOT is running'));
@@ -37,7 +35,9 @@ async function api(method, body) {
     headers:{'Content-Type':'application/json'},
     body: JSON.stringify(body)
   });
-  return r.json();
+  const data = await r.json();
+  if (!data.ok) console.log('Telegram API error:', method, data.description);
+  return data;
 }
 function send(chatId, text, kb) {
   return api('sendMessage', { chat_id:chatId, text, reply_markup:kb });
@@ -45,6 +45,7 @@ function send(chatId, text, kb) {
 function edit(chatId, messageId, text, kb) {
   return api('editMessageText', { chat_id:chatId, message_id:messageId, text, reply_markup:kb });
 }
+
 function battleButtons() {
   return { inline_keyboard:[[
     { text:'⚔️ Attack', callback_data:'attack' },
@@ -101,6 +102,7 @@ async function handle(update) {
       }
       return edit(chatId, msg.message_id, battleText(u,m), battleButtons());
     }
+
     if (data.startsWith('class_')) {
       const c = classes[Number(data.split('_')[1])];
       if (u.class === c.name)
@@ -149,14 +151,16 @@ Gold: ${u.gold}`);
     return send(chatId, '❤️ Fully healed!');
   }
 }
+
 async function poll() {
   while (true) {
     try {
       const r = await fetch(`https://api.telegram.org/bot${TOKEN}/getUpdates?timeout=30&offset=${offset}`);
       const data = await r.json();
-if (!data.ok) console.log('Telegram error:', data.description);
+      if (!data.ok) console.log('Telegram error:', data.description);
       for (const update of data.result || []) {
         offset = update.update_id + 1;
+        console.log('Update received:', JSON.stringify(update));
         handle(update).catch(console.error);
       }
     } catch (e) {
