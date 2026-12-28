@@ -101,3 +101,51 @@ async function handle(update) {
       }
       return edit(chatId, msg.message_id, battleText(u,m), battleButtons());
     }
+    if (data.startsWith('class_')) {
+      const c = classes[Number(data.split('_')[1])];
+      if (u.class === c.name)
+        return edit(chatId, msg.message_id, `You already be ${c.name}.`, classButtons());
+      if (u.gold < c.price)
+        return edit(chatId, msg.message_id, `[SYSTEM] Need ${c.price} Gold.`, classButtons());
+      u.gold -= c.price;
+      u.class = c.name; u.maxHp = c.hp; u.hp = c.hp; u.atk = c.atk;
+      return edit(chatId, msg.message_id, `✅ You are now ${c.name}!`, classButtons());
+    }
+    return;
+  }
+
+  if (!text) return;
+
+  if (text === '/start') return send(chatId,
+`⚔️ Welcome to Hunter Arena, ${u.name}!
+Class: ${u.class} | Level: ${u.level} | Gold: ${u.gold}
+
+Commands:
+/hunt - Fight monster
+/profile - View stats
+/class - Change class
+/heal - Heal for 20 Gold`);
+
+  if (text === '/hunt') {
+    const m = { ...monsters[Math.floor(Math.random()*monsters.length)] };
+    battles[chatId] = m;
+    return send(chatId, battleText(u,m), battleButtons());
+  }
+
+  if (text === '/profile') return send(chatId,
+`👤 ${u.name}
+Class: ${u.class}
+Level: ${u.level}
+XP: ${u.xp}/${u.level*100}
+HP: ${u.hp}/${u.maxHp}
+ATK: ${u.atk}
+Gold: ${u.gold}`);
+
+  if (text === '/class') return send(chatId, 'Choose your class:', classButtons());
+
+  if (text === '/heal') {
+    if (u.gold < 20) return send(chatId, '[SYSTEM] Need 20 Gold to heal.');
+    u.gold -= 20; u.hp = u.maxHp;
+    return send(chatId, '❤️ Fully healed!');
+  }
+}
