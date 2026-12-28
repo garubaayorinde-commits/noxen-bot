@@ -154,6 +154,7 @@ async function poll() {
     try {
       const r = await fetch(`https://api.telegram.org/bot${TOKEN}/getUpdates?timeout=30&offset=${offset}`);
       const data = await r.json();
+if (!data.ok) console.log('Telegram error:', data.description);
       for (const update of data.result || []) {
         offset = update.update_id + 1;
         handle(update).catch(console.error);
