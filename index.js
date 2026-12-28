@@ -1,3 +1,4 @@
+
 const express = require('express');
 const app = express();
 app.get('/', (req, res) => res.send('NOXEN TG BOT is running'));
@@ -32,12 +33,9 @@ function getPlayer(id, name) {
   if (!players[id]) players[id] = {
     name: name || 'Hunter', class:'Hunter',
     level:1, xp:0, hp:100, maxHp:100, atk:15, gold:50,
-    mp:50, maxMp:50, potions:1
+    mp:50, maxMp:50, potions:1, lastDaily:0, streak:0
   };
-  const u = players[id];
-  if (u.mp === undefined) { u.mp = 50; u.maxMp = 50; }
-  if (u.potions === undefined) u.potions = 1;
-  return u;
+  return players[id];
 }
 
 async function api(method, body) {
@@ -62,7 +60,7 @@ function battleButtons(u) {
   return { inline_keyboard:[
     [
       { text:'⚔️ Attack', callback_data:'attack' },
-      { text:`✨ ${s.name} (${s.mp} MP)`, callback_data:'skill' }
+      { text:`✨ ${s.name}`, callback_data:'skill' }
     ],
     [
       { text:`🧪 Potion (${u.potions})`, callback_data:'potion' },
@@ -79,7 +77,8 @@ function menuButtons() {
   return { inline_keyboard:[
     [{ text:'⚔️ Hunt', callback_data:'menu_hunt' }, { text:'👤 Profile', callback_data:'menu_profile' }],
     [{ text:'🛒 Shop', callback_data:'menu_shop' }, { text:'✨ Skills', callback_data:'menu_skills' }],
-    [{ text:'🧬 Class', callback_data:'menu_class' }, { text:'❤️ Heal (20 Gold)', callback_data:'menu_heal' }]
+    [{ text:'🧬 Class', callback_data:'menu_class' }, { text:'❤️ Heal 20G', callback_data:'menu_heal' }],
+    [{ text:'🎁 Daily Reward', callback_data:'menu_daily' }]
   ]};
 }
 function shopButtons(u) {
@@ -92,7 +91,7 @@ function battleText(u,m) {
   return `⚔️ ${m.name}\nHP: ${Math.max(0,m.hp)}\n\n👤 ${u.name} (${u.class})\nHP: ${u.hp}/${u.maxHp} | MP: ${u.mp}/${u.maxMp}`;
 }
 function profileText(u) {
-  return `👤 ${u.name}\nClass: ${u.class}\nLevel: ${u.level}\nXP: ${u.xp}/${u.level*100}\nHP: ${u.hp}/${u.maxHp}\nMP: ${u.mp}/${u.maxMp}\nATK: ${u.atk}\nGold: ${u.gold}\nPotions: ${u.potions}`;
+  return `👤 ${u.name}\nClass: ${u.class}\nLevel: ${u.level}\nXP: ${u.xp}/${u.level*100}\nHP: ${u.hp}/${u.maxHp}\nMP: ${u.mp}/${u.maxMp}\nATK: ${u.atk}\nGold: ${u.gold}\nPotions: ${u.potions}\n🔥 Daily Streak: ${u.streak}`;
 }
 function menuText(u) {
   return `⚔️ Hunter Arena\n${u.name} | ${u.class} | Level ${u.level}\nHP: ${u.hp}/${u.maxHp} | Gold: ${u.gold}\n\nChoose an option:`;
@@ -115,6 +114,21 @@ function healPlayer(u) {
   u.gold -= 20; u.hp = u.maxHp; u.mp = u.maxMp;
   return '❤️ Fully healed! HP and MP restored.';
 }
+function claimDaily(u) {
+  const now = Date.now();
+  const wait = 24 * 60 * 60 * 1000;
+  const left = u.lastDaily + wait - now;
+  if (left > 0) {
+    const h = Math.floor(left / 3600000);
+    const m = Math.floor((left % 3600000) / 60000);
+    return `🎁 Daily reward already claimed.\nCome back in ${h}h ${m}m.\n🔥 Streak: ${u.streak} day(s)`;
+  }
+  u.streak = (now - u.lastDaily <= wait * 2) ? u.streak + 1 : 1;
+  u.lastDaily = now;
+  const reward = 100 + Math.min((u.streak - 1) * 20, 100);
+  u.gold += reward;
+  return `🎁 Daily Reward claimed!\n+${reward} Gold\n🔥 Streak: ${u.streak} day(s)\n💰 Gold: ${u.gold}`;
+}
 
 async function handle(update) {
   const cb = update.callback_query;
@@ -135,6 +149,7 @@ async function handle(update) {
     if (data === 'menu_skills') return edit(chatId, msg.message_id, skillsText(u), menuButtons());
     if (data === 'menu_class') return edit(chatId, msg.message_id, 'Choose your class:', classButtons());
     if (data === 'menu_heal') return edit(chatId, msg.message_id, healPlayer(u), menuButtons());
+    if (data === 'menu_daily') return edit(chatId, msg.message_id, claimDaily(u), menuButtons());
 
     if (data === 'buy_potion') {
       if (u.gold < 30) return edit(chatId, msg.message_id, '[SYSTEM] You need 30 Gold.\n\n' + shopText(u), shopButtons(u));
@@ -159,7 +174,6 @@ async function handle(update) {
     if (data === 'attack' || data === 'skill') {
       const m = battles[from.id];
       if (!m) return edit(chatId, msg.message_id, 'No active battle. Use /hunt', menuButtons());
-
       let dmg, label;
       if (data === 'skill') {
         const s = skills[u.class];
@@ -174,7 +188,6 @@ async function handle(update) {
         u.mp = Math.min(u.maxMp, u.mp + 5);
       }
       m.hp -= dmg;
-
       if (m.hp <= 0) {
         delete battles[from.id];
         u.xp += m.exp; u.gold += m.gold;
@@ -221,6 +234,7 @@ async function handle(update) {
   if (cmd === '/shop') return send(chatId, shopText(u), shopButtons(u));
   if (cmd === '/skills') return send(chatId, skillsText(u), menuButtons());
   if (cmd === '/heal') return send(chatId, healPlayer(u), menuButtons());
+  if (cmd === '/daily') return send(chatId, claimDaily(u), menuButtons());
   if (cmd === '/potion') {
     if (u.potions < 1) return send(chatId, '[SYSTEM] You have no potions. Buy one in /shop');
     u.potions--; u.hp = Math.min(u.maxHp, u.hp + 50);
@@ -248,4 +262,3 @@ async function poll() {
 
 console.log('Telegram bot started');
 poll();
-
