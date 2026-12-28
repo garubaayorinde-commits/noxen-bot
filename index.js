@@ -111,3 +111,16 @@ async function poll(){
             const next=weapons[p.weapon+1];
             if(!next) msg='[SYSTEM] Weapon already MAX.';
             else if(p.gold<next.price) msg=`
+[SYSTEM] Need ${next.price} Gold.`;
+    } else {
+      u.gold -= next.price;
+      u.class = next.name;
+      u.maxHp = next.hp;
+      u.hp = next.hp;
+      u.atk = next.atk;
+      save();
+      msg = `✅ You are now ${next.name}!`;
+    }
+    return edit(chatId, messageId, msg, classButtons());
+  }
+}
