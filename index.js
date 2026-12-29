@@ -163,4 +163,211 @@ bot.command('shop', async (ctx) => {
 
 bot.command('heal', async (ctx) => {
   const user = await getUser(ctx);
-  if (user.potions <= 0) return ctx.reply('You have
+  if (user.potions <= 0) return ctx.reply('You have no potions. Buy in /shop');
+  user.potions -= 1;
+  user.hp = user.maxHp;
+  user.mp = user.maxMp;
+  await user.save();
+  return ctx.reply(
+    `🧪 Healed!\n❤️ HP: ${user.hp}/${user.maxHp}` +
+    `\n🔮 MP: ${user.mp}/${user.maxMp}` +
+    `\n🧪 Potions: ${user.potions}`
+  );
+});
+
+bot.action(/^class_(.+)$/, async (ctx) => {
+  const user = await getUser(ctx);
+  const name = ctx.match[1];
+  const c = classes[name];
+  if (!c) return ctx.answerCbQuery();
+  user.className = name;
+  user.maxHp = c.hp;
+  user.hp = c.hp;
+  user.maxMp = c.mp;
+  user.mp = c.mp;
+  user.attack = c.attack;
+  await user.save();
+  await ctx.answerCbQuery();
+  return ctx.reply(
+    `✅ You are now a ${name}!\n\n` +
+    profileText(user)
+  );
+});
+
+bot.action('buy_potion', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.gold < 50) {
+    return ctx.answerCbQuery(
+      'Not enough gold!', { show_alert: true }
+    );
+  }
+  user.gold -= 50;
+  user.potions += 1;
+  await user.save();
+  await ctx.answerCbQuery('Potion bought!');
+  return ctx.reply(
+    `🧪 Potion bought!\n` +
+    `Potions: ${user.potions}\nGold: ${user.gold}`
+  );
+});
+
+bot.action('buy_sword', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.weapon === 'Iron Sword') {
+    return ctx.answerCbQuery(
+      'Already owned!', { show_alert: true }
+    );
+  }
+  if (user.gold < 300) {
+    return ctx.answerCbQuery(
+      'Not enough gold!', { show_alert: true }
+    );
+  }
+  user.gold -= 300;
+  user.attack += 10;
+  user.weapon = 'Iron Sword';
+  await user.save();
+  await ctx.answerCbQuery('Sword bought!');
+  return ctx.reply(
+    `🗡️ Iron Sword equipped!\n` +
+    `Attack: ${user.attack}\nGold: ${user.gold}`
+  );
+});
+
+bot.action('buy_heal', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.gold < 100) {
+    return ctx.answerCbQuery(
+      'Not enough gold!', { show_alert: true }
+    );
+  }
+  user.gold -= 100;
+  user.hp = user.maxHp;
+  user.mp = user.maxMp;
+  await user.save();
+  await ctx.answerCbQuery('Fully healed!');
+  return ctx.reply(
+    `❤️ Fully healed!\nGold: ${user.gold}`
+  );
+});
+
+async function enemyTurn(ctx, user, text) {
+  const enemy = enemies.find(
+    e => e.name === user.enemyName
+  );
+  if (!enemy) return ctx.reply(text);
+  if (user.enemyHp <= 0) {
+    user.gold += enemy.gold;
+    user.xp += enemy.xp;
+    let levelText = '';
+    if (user.xp >= 100) {
+      user.level += 1;
+      user.xp -= 100;
+      user.maxHp += 10;
+      user.hp = user.maxHp;
+      user.attack += 2;
+      levelText =
+        `\n⭐ Level up! Level ${user.level}`;
+    }
+    user.enemyHp = 0;
+    user.enemyName = '';
+    await user.save();
+    return ctx.reply(
+      `${text}\n\n🏆 You defeated ${enemy.name}!` +
+      `\n🪙 +${enemy.gold} gold` +
+      `\n✨ +${enemy.xp} XP${levelText}`
+    );
+  }
+  const dmg = enemy.attack +
+    Math.floor(Math.random() * 6);
+  user.hp -= dmg;
+  if (user.hp <= 0) {
+    user.hp = 0;
+    user.enemyHp = 0;
+    user.enemyName = '';
+    await user.save();
+    return ctx.reply(
+      `${text}\n\n💥 ${enemy.name} dealt ${dmg}.` +
+      `\n😵 You fainted! Use /heal`
+    );
+  }
+  await user.save();
+  return ctx.reply(
+    `${text}\n\n💥 ${enemy.name} dealt ${dmg}.` +
+    `\n👹 Enemy HP: ${user.enemyHp}` +
+    `\n❤️ Your HP: ${user.hp}/${user.maxHp}` +
+    `\n🔮 Your MP: ${user.mp}/${user.maxMp}`,
+    battleKeyboard(user)
+  );
+}
+
+bot.action('battle_attack', async (ctx) => {
+  const user = await getUser(ctx);
+  await ctx.answerCbQuery();
+  if (!user.enemyName) {
+    return ctx.reply('Use /battle first.');
+  }
+  const dmg = user.attack +
+    Math.floor(Math.random() * 8);
+  user.enemyHp -= dmg;
+  return enemyTurn(
+    ctx, user, `⚔️ You dealt ${dmg} damage!`
+  );
+});
+
+bot.action('battle_skill', async (ctx) => {
+  const user = await getUser(ctx);
+  await ctx.answerCbQuery();
+  if (!user.enemyName) {
+    return ctx.reply('Use /battle first.');
+  }
+  const skill = skills[user.className];
+  if (user.mp < skill.mp) {
+    return ctx.reply(
+      `🔮 Not enough MP! Need ${skill.mp}.`
+    );
+  }
+  user.mp -= skill.mp;
+  const dmg = Math.floor(
+    user.attack * skill.mult
+  ) + Math.floor(Math.random() * 8);
+  user.enemyHp -= dmg;
+  return enemyTurn(
+    ctx, user,
+    `✨ ${skill.name} dealt ${dmg} damage!`
+  );
+});
+
+bot.action('battle_potion', async (ctx) => {
+  const user = await getUser(ctx);
+  await ctx.answerCbQuery();
+  if (user.potions <= 0) {
+    return ctx.reply('🧪 No potions left!');
+  }
+  user.potions -= 1;
+  user.hp = Math.min(user.maxHp, user.hp + 50);
+  user.mp = Math.min(user.maxMp, user.mp + 30);
+  return enemyTurn(
+    ctx, user, `🧪 Potion used! +50 HP, +30 MP`
+  );
+});
+
+bot.action('battle_run', async (ctx) => {
+  const user = await getUser(ctx);
+  await ctx.answerCbQuery();
+  user.enemyHp = 0;
+  user.enemyName = '';
+  await user.save();
+  return ctx.reply('🏃 You ran away safely.');
+});
+
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log('MongoDB connected');
+    return bot.launch();
+  })
+  .then(() => console.log('Bot started'))
+  .catch(err => console.error(err));
+
+process.once('SIGINT', () => bot.stop('SIGINT'));
+process.once('SIGTERM', () => bot.stop('SIGTERM'));
