@@ -855,3 +855,41 @@ async function allocate(ctx, type) {
 bot.action('sys_str', ctx => allocate(ctx, 'str'));
 bot.action('sys_vit', ctx => allocate(ctx, 'vit'));
 bot.action('sys_int', ctx => allocate(ctx, 'int'));
+
+const SystemData = mongoose.model(
+  'SystemData',
+  new mongoose.Schema({
+    telegramId: { type: Number, unique: true },
+    date: String,
+    progress: { type: Number, default: 0 },
+    done: { type: Boolean, default: false },
+    points: { type: Number, default: 0 }
+  })
+);
+
+SystemData.find().then(rows => {
+  rows.forEach(r => {
+    systemData.set(r.telegramId, {
+      date: r.date,
+      progress: r.progress,
+      done: r.done,
+      points: r.points
+    });
+  });
+  console.log('System data loaded');
+}).catch(err => console.error(err));
+
+setInterval(async () => {
+  for (const [id, s] of systemData) {
+    await SystemData.findOneAndUpdate(
+      { telegramId: id },
+      {
+        date: s.date,
+        progress: s.progress,
+        done: s.done,
+        points: s.points
+      },
+      { upsert: true }
+    ).catch(() => {});
+  }
+}, 5000);
