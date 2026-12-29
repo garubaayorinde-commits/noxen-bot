@@ -1835,3 +1835,8 @@ bot.command('unpin', async (ctx) => {
   await ctx.telegram.unpinChatMessage(ctx.chat.id);
   return ctx.reply('📌 Unpinned.');
 });
+
+bot.catch((err, ctx) => {
+  console.log(err);
+  return ctx.reply('❌ Error: ' + err.message);
+});
