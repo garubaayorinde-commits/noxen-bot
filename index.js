@@ -1906,3 +1906,20 @@ bot.command('demote', async (ctx) => {
     `📉 ${target.first_name} mod don remove.`
   );
 });
+
+// English replies fix
+const oldSendMessage =
+  bot.telegram.sendMessage.bind(bot.telegram);
+bot.telegram.sendMessage =
+  (chatId, text, ...rest) => {
+    if (typeof text === 'string') {
+      text = text
+        .replace('don chop ban', 'has been banned')
+        .replace('don chop kick', 'has been kicked')
+        .replace('don become mod',
+          'is now a moderator')
+        .replace('mod don remove',
+          'is no longer a moderator');
+    }
+    return oldSendMessage(chatId, text, ...rest);
+  };
