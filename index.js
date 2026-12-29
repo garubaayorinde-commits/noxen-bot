@@ -1510,3 +1510,11 @@ getUser = async (ctx) => {
   }
   return user;
 };
+
+// Gate difficulty increase
+gates.E = { req: 3, hp: 170, atk: 14, gold: 120, xp: 45 };
+gates.D = { req: 8, hp: 280, atk: 20, gold: 220, xp: 80 };
+gates.C = { req: 14, hp: 430, atk: 28, gold: 380, xp: 130 };
+gates.B = { req: 20, hp: 650, atk: 38, gold: 600, xp: 200 };
+gates.A = { req: 27, hp: 950, atk: 50, gold: 900, xp: 300 };
+gates.S = { req: 35, hp: 1500, atk: 65, gold: 1500, xp: 450 };
