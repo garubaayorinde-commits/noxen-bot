@@ -1923,3 +1923,13 @@ bot.telegram.sendMessage =
     }
     return oldSendMessage(chatId, text, ...rest);
   };
+const oldSend = bot.telegram.sendMessage.bind(bot.telegram);
+bot.telegram.sendMessage = (id, text, ...r) => {
+  if (typeof text === 'string') {
+    text = text.replace('don become mod', 'is now a moderator');
+    text = text.replace('mod don remove', 'is no longer a moderator');
+    text = text.replace('don chop ban', 'has been banned');
+    text = text.replace('don chop kick', 'has been kicked');
+  }
+  return oldSend(id, text, ...r);
+};
