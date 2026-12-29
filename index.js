@@ -539,3 +539,49 @@ mongoose.connect(process.env.MONGO_URI)
 
 process.once('SIGINT', () => bot.stop('SIGINT'));
 process.once('SIGTERM', () => bot.stop('SIGTERM'));
+
+async function sendPvp(ctx, m, text) {
+  if (!m.chatId) m.chatId = ctx.chat.id;
+  const msg = `${text}\n\n${pvpText(m)}`;
+  if (m.chatId < 0) {
+    return ctx.telegram.sendMessage(
+      m.chatId, msg, pvpKeyboard()
+    );
+  }
+  await ctx.telegram.sendMessage(
+    m.p1.id, msg, pvpKeyboard()
+  );
+  await ctx.telegram.sendMessage(
+    m.p2.id, msg, pvpKeyboard()
+  );
+}
+
+async function endPvp(ctx, m, winner, loser) {
+  pvpMatches.delete(m.p1.id);
+  pvpMatches.delete(m.p2.id);
+  const w = await User.findOne({
+    telegramId: winner.id
+  });
+  if (w) {
+    w.gold += 150;
+    w.xp += 40;
+    if (w.xp >= 100) {
+      w.level += 1;
+      w.xp -= 100;
+      w.maxHp += 10;
+      w.attack += 2;
+    }
+    await w.save();
+  }
+  const text =
+    `🏆 ${winner.name} wins PvP!\n` +
+    `🪙 +150 gold ✨ +40 XP\n` +
+    `💀 ${loser.name} lost.`;
+  if (m.chatId && m.chatId < 0) {
+    return ctx.telegram.sendMessage(
+      m.chatId, text
+    );
+  }
+  await ctx.telegram.sendMessage(m.p1.id, text);
+  await ctx.telegram.sendMessage(m.p2.id, text);
+}
