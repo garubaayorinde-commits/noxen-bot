@@ -1840,3 +1840,69 @@ bot.catch((err, ctx) => {
   console.log(err);
   return ctx.reply('❌ Error: ' + err.message);
 });
+
+async function canPromote(ctx) {
+  if (ctx.chat.type === 'private') return false;
+  const member = await ctx.telegram
+    .getChatMember(ctx.chat.id, ctx.from.id);
+  return member.status === 'creator' ||
+    member.can_promote_members === true;
+}
+
+bot.command('promote', async (ctx) => {
+  if (!(await canPromote(ctx))) {
+    return ctx.reply(
+      '🚫 Only owner / admins wey fit promote.'
+    );
+  }
+  const target = modTarget(ctx);
+  if (!target) {
+    return ctx.reply(
+      'Reply to the person message first.'
+    );
+  }
+  await ctx.telegram.promoteChatMember(
+    ctx.chat.id, target.id,
+    {
+      can_manage_chat: true,
+      can_delete_messages: true,
+      can_restrict_members: true,
+      can_pin_messages: true,
+      can_invite_users: true,
+      can_manage_video_chats: true,
+      can_promote_members: false
+    }
+  );
+  return ctx.reply(
+    `🛡️ ${target.first_name} don become mod!`
+  );
+});
+
+bot.command('demote', async (ctx) => {
+  if (!(await canPromote(ctx))) {
+    return ctx.reply(
+      '🚫 Only owner / admins wey fit promote.'
+    );
+  }
+  const target = modTarget(ctx);
+  if (!target) {
+    return ctx.reply(
+      'Reply to the person message first.'
+    );
+  }
+  await ctx.telegram.promoteChatMember(
+    ctx.chat.id, target.id,
+    {
+      can_manage_chat: false,
+      can_delete_messages: false,
+      can_restrict_members: false,
+      can_pin_messages: false,
+      can_invite_users: false,
+      can_manage_video_chats: false,
+      can_promote_members: false
+    }
+  );
+  return ctx.reply(
+    `📉 ${target.first_name} mod don remove.`
+  );
+});
