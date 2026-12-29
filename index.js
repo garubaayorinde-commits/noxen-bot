@@ -707,3 +707,151 @@ bot.action(/buy_potion_(\d)/, async (ctx) => {
     `🧪 Tier ${p[0]} Potion used!\n❤️ HP: ${user.hp}/${user.maxHp}\n🪙 Gold left: ${user.gold}`
   );
 });
+
+const systemData = new Map();
+
+function getSystem(id) {
+  const today = new Date().toDateString();
+  let s = systemData.get(id);
+  if (!s || s.date !== today) {
+    s = {
+      date: today,
+      progress: 0,
+      done: false,
+      points: s ? s.points : 0
+    };
+    systemData.set(id, s);
+  }
+  return s;
+}
+
+function systemKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback(
+      '📋 Daily Quest', 'sys_quest'
+    )],
+    [Markup.button.callback(
+      '💪 Train', 'sys_train'
+    )],
+    [
+      Markup.button.callback(
+        '💥 STR +', 'sys_str'
+      ),
+      Markup.button.callback(
+        '❤️ VIT +', 'sys_vit'
+      ),
+      Markup.button.callback(
+        '🔮 INT +', 'sys_int'
+      )
+    ]
+  ]);
+}
+
+async function systemText(ctx) {
+  const user = await getUser(ctx);
+  const s = getSystem(ctx.from.id);
+  return `[SYSTEM]\n\n` +
+    `👤 Player: ${user.username}\n` +
+    `🎭 Class: ${user.className}\n` +
+    `⭐ Level: ${user.level}  ✨ XP: ${user.xp}/100\n` +
+    `❤️ HP: ${user.hp}/${user.maxHp}\n` +
+    `🔮 MP: ${user.mp}/${user.maxMp}\n` +
+    `💥 Attack: ${user.attack}\n` +
+    `🪙 Gold: ${user.gold}\n\n` +
+    `📊 Stat Points: ${s.points}\n` +
+    `📋 Daily Quest: ${s.done ? 'COMPLETE ✅' : s.progress + '/5 training'}`;
+}
+
+bot.command('system', async (ctx) => {
+  return ctx.reply(
+    await systemText(ctx),
+    systemKeyboard()
+  );
+});
+
+bot.action('sys_quest', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSystem(ctx.from.id);
+  if (s.done) {
+    return ctx.reply(
+      '[NOTIFICATION]\nDaily Quest already complete ✅'
+    );
+  }
+  return ctx.reply(
+    `[DAILY QUEST]\n\n` +
+    `💪 Push-ups: ${s.progress * 20}/100\n` +
+    `🏃 Running: ${s.progress * 2}/10km\n` +
+    `⚔️ Training: ${s.progress}/5\n\n` +
+    `⚠️ WARNING: Failure to complete ` +
+    `will result in Penalty Zone.\n\n` +
+    `Tap 💪 Train for System window.`
+  );
+});
+
+bot.action('sys_train', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = getSystem(ctx.from.id);
+  if (s.done) {
+    return ctx.reply(
+      '[NOTIFICATION]\nDaily Quest complete ✅'
+    );
+  }
+  s.progress += 1;
+  if (s.progress >= 5) {
+    s.done = true;
+    s.points += 3;
+    const user = await getUser(ctx);
+    user.gold += 100;
+    user.xp += 20;
+    await user.save();
+    return ctx.reply(
+      `[NOTIFICATION]\n` +
+      `🎉 Daily Quest Complete!\n\n` +
+      `🎁 Rewards:\n` +
+      `📊 +3 Stat Points\n` +
+      `🪙 +100 Gold\n` +
+      `✨ +20 XP\n\n` +
+      `Use /system to allocate points.`
+    );
+  }
+  return ctx.reply(
+    `💪 Training ${s.progress}/5...\n` +
+    `Keep going, Player.`
+  );
+});
+
+async function allocate(ctx, type) {
+  await ctx.answerCbQuery();
+  const s = getSystem(ctx.from.id);
+  if (s.points <= 0) {
+    return ctx.reply(
+      '[NOTIFICATION]\nNo stat points available.'
+    );
+  }
+  const user = await getUser(ctx);
+  s.points -= 1;
+  let msg = '';
+  if (type === 'str') {
+    user.attack += 2;
+    msg = `💥 Strength increased!\nAttack: ${user.attack}`;
+  }
+  if (type === 'vit') {
+    user.maxHp += 10;
+    user.hp += 10;
+    msg = `❤️ Vitality increased!\nMax HP: ${user.maxHp}`;
+  }
+  if (type === 'int') {
+    user.maxMp += 10;
+    user.mp += 10;
+    msg = `🔮 Intelligence increased!\nMax MP: ${user.maxMp}`;
+  }
+  await user.save();
+  return ctx.reply(
+    `[NOTIFICATION]\n${msg}\n` +
+    `📊 Points left: ${s.points}`
+  );
+}
+
+bot.action('sys_str', ctx => allocate(ctx, 'str'));
+bot.action('sys_vit', ctx => allocate(ctx, 'vit'));
+bot.action('sys_int', ctx => allocate(ctx, 'int'));
