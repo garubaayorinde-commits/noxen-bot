@@ -1497,3 +1497,16 @@ bot.action('gate_run', async (ctx) => {
   }
   return ctx.reply('🏃 You escaped the gate.');
 });
+
+// Defense fix
+const oldGetUser = getUser;
+getUser = async (ctx) => {
+  const user = await oldGetUser(ctx);
+  if (user.defense === undefined) {
+    Object.defineProperty(user, 'defense', {
+      value: 2 + user.level,
+      writable: true
+    });
+  }
+  return user;
+};
