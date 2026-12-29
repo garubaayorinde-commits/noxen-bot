@@ -1,180 +1,216 @@
-
+require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
+const { Telegraf, Markup } = require('telegraf');
+
 const app = express();
-app.get('/', (req, res) => res.send('NOXEN TG BOT is running'));
-app.listen(process.env.PORT || 3000);
+app.get('/', (req, res) => res.send('NOXEN Bot is running'));
+app.listen(process.env.PORT || 3000, () => console.log('Server started'));
 
-const TOKEN = process.env.BOT_TOKEN;
-const MONGO_URI = process.env.MONGODB_URI || process.env.MONGO_URI || process.env.DATABASE_URL;
-let offset = 0;
-const players = {}, battles = {};
+const bot = new Telegraf(process.env.BOT_TOKEN);
 
-const Player = mongoose.model('Player', new mongoose.Schema({
-  _id: String,
-  data: Object
-}, { versionKey: false }));
+const userSchema = new mongoose.Schema({
+  telegramId: { type: Number, unique: true },
+  username: String,
+  className: { type: String, default: 'None' },
+  level: { type: Number, default: 1 },
+  xp: { type: Number, default: 0 },
+  gold: { type: Number, default: 500 },
+  hp: { type: Number, default: 100 },
+  maxHp: { type: Number, default: 100 },
+  attack: { type: Number, default: 15 },
+  potions: { type: Number, default: 3 },
+  weapon: { type: String, default: 'Wooden Sword' },
+  enemyHp: { type: Number, default: 0 },
+  enemyName: { type: String, default: '' }
+});
+const User = mongoose.models.User || mongoose.model('User', userSchema);
 
-async function connectDB() {
-  if (!MONGO_URI) throw new Error('MONGODB_URI no dey Render Environment');
-  await mongoose.connect(MONGO_URI);
-  const saved = await Player.find().lean();
-  for (const p of saved) players[p._id] = p.data;
-  console.log('MongoDB connected, players loaded:', saved.length);
-}
-
-async function savePlayer(id) {
-  if (!players[id]) return;
-  await Player.updateOne(
-    { _id: String(id) },
-    { $set: { data: players[id] } },
-    { upsert: true }
-  );
-}
-
-const monsters = [
-  { name:'Goblin', hp:40, atk:8, exp:15, gold:20 },
-  { name:'Wolf', hp:55, atk:11, exp:20, gold:25 },
-  { name:'Skeleton', hp:70, atk:13, exp:28, gold:35 },
-  { name:'Stone Golem', hp:110, atk:16, exp:45, gold:60 }
-];
-
-const classes = [
-  { name:'Hunter', hp:100, atk:15, price:0 },
-  { name:'Mage', hp:80, atk:22, price:200 },
-  { name:'Tank', hp:160, atk:12, price:300 },
-  { name:'Assassin', hp:90, atk:28, price:500 }
-];
-
-const skills = {
-  Hunter:   { name:'Power Shot',    mp:20, mult:1.8, desc:'Deal 180% ATK damage' },
-  Mage:     { name:'Fireball',      mp:25, mult:2.2, desc:'Deal 220% ATK damage' },
-  Tank:     { name:'Shield Slam',   mp:20, mult:1.4, desc:'Deal 140% ATK damage and heal 15 HP' },
-  Assassin: { name:'Shadow Strike', mp:30, mult:2.6, desc:'Deal 260% ATK damage' }
+const classes = {
+  Warrior: { hp: 140, attack: 18 },
+  Mage: { hp: 90, attack: 25 },
+  Archer: { hp: 110, attack: 21 },
+  Assassin: { hp: 100, attack: 24 }
 };
 
-function getPlayer(id, name) {
-  if (!players[id]) players[id] = {
-    name: name || 'Hunter', class:'Hunter',
-    level:1, xp:0, hp:100, maxHp:100, atk:15, gold:50,
-    mp:50, maxMp:50, potions:1, lastDaily:0, streak:0
-  };
-  return players[id];
-}
+const enemies = [
+  { name: 'Slime', hp: 50, attack: 8, gold: 40, xp: 20 },
+  { name: 'Goblin', hp: 80, attack: 12, gold: 70, xp: 35 },
+  { name: 'Orc', hp: 120, attack: 16, gold: 110, xp: 55 },
+  { name: 'Dark Wolf', hp: 100, attack: 18, gold: 130, xp: 65 }
+];
 
-async function api(method, body) {
-  const r = await fetch(`https://api.telegram.org/bot${TOKEN}/${method}`, {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body: JSON.stringify(body)
-  });
-  const data = await r.json();
-  if (!data.ok) console.log('Telegram API error:', method, data.description);
-  return data;
-}
-function send(chatId, text, kb) {
-  return api('sendMessage', { chat_id:chatId, text, reply_markup:kb });
-}
-function edit(chatId, messageId, text, kb) {
-  return api('editMessageText', { chat_id:chatId, message_id:messageId, text, reply_markup:kb });
-}
-
-function battleButtons(u) {
-  const s = skills[u.class];
-  return { inline_keyboard:[
-    [
-      { text:'⚔️ Attack', callback_data:'attack' },
-      { text:`✨ ${s.name}`, callback_data:'skill' }
-    ],
-    [
-      { text:`🧪 Potion (${u.potions})`, callback_data:'potion' },
-      { text:'🏃 Run', callback_data:'run' }
-    ]
-  ]};
-}
-function classButtons() {
-  return { inline_keyboard: classes.map((c,i)=>[
-    { text:`${c.name} - ${c.price} Gold`, callback_data:'class_'+i }
-  ])};
-}
-function menuButtons() {
-  return { inline_keyboard:[
-    [{ text:'⚔️ Hunt', callback_data:'menu_hunt' }, { text:'👤 Profile', callback_data:'menu_profile' }],
-    [{ text:'🛒 Shop', callback_data:'menu_shop' }, { text:'✨ Skills', callback_data:'menu_skills' }],
-    [{ text:'🧬 Class', callback_data:'menu_class' }, { text:'❤️ Heal 20G', callback_data:'menu_heal' }],
-    [{ text:'🎁 Daily Reward', callback_data:'menu_daily' }]
-  ]};
-}
-function shopButtons(u) {
-  return { inline_keyboard:[
-    [{ text:'🧪 Buy Potion - 30 Gold', callback_data:'buy_potion' }],
-    [{ text:'❤️ Full Heal - 20 Gold', callback_data:'menu_heal' }]
-  ]};
-}
-function battleText(u,m) {
-  return `⚔️ ${m.name}\nHP: ${Math.max(0,m.hp)}\n\n👤 ${u.name} (${u.class})\nHP: ${u.hp}/${u.maxHp} | MP: ${u.mp}/${u.maxMp}`;
-}
-function profileText(u) {
-  return `👤 ${u.name}\nClass: ${u.class}\nLevel: ${u.level}\nXP: ${u.xp}/${u.level*100}\nHP: ${u.hp}/${u.maxHp}\nMP: ${u.mp}/${u.maxMp}\nATK: ${u.atk}\nGold: ${u.gold}\nPotions: ${u.potions}\n🔥 Daily Streak: ${u.streak}`;
-}
-function menuText(u) {
-  return `⚔️ Hunter Arena\n${u.name} | ${u.class} | Level ${u.level}\nHP: ${u.hp}/${u.maxHp} | Gold: ${u.gold}\n\nChoose an option:`;
-}
-function shopText(u) {
-  return `🛒 Shop\nGold: ${u.gold} | Potions: ${u.potions}\n\n🧪 Potion: Heal 50 HP - 30 Gold\n❤️ Full Heal: Restore all HP/MP - 20 Gold`;
-}
-function skillsText(u) {
-  const s = skills[u.class];
-  return `✨ Your Skill (${u.class})\n\n${s.name}\nCost: ${s.mp} MP\nEffect: ${s.desc}\n\nYour MP: ${u.mp}/${u.maxMp}\nUse it with the skill button during battle.`;
-}
-function startBattle(chatId, u, userId) {
-  const m = { ...monsters[Math.floor(Math.random()*monsters.length)] };
-  battles[userId] = m;
-  return send(chatId, battleText(u,m), battleButtons(u));
-}
-function healPlayer(u) {
-  if (u.hp >= u.maxHp && u.mp >= u.maxMp) return 'You are already at full HP and MP.';
-  if (u.gold < 20) return '[SYSTEM] You need 20 Gold to heal.';
-  u.gold -= 20; u.hp = u.maxHp; u.mp = u.maxMp;
-  return '❤️ Fully healed! HP and MP restored.';
-}
-function claimDaily(u) {
-  const now = Date.now();
-  const wait = 24 * 60 * 60 * 1000;
-  const left = u.lastDaily + wait - now;
-  if (left > 0) {
-    const h = Math.floor(left / 3600000);
-    const m = Math.floor((left % 3600000) / 60000);
-    return `🎁 Daily reward already claimed.\nCome back in ${h}h ${m}m.\n🔥 Streak: ${u.streak} day(s)`;
+async function getUser(ctx) {
+  let user = await User.findOne({ telegramId: ctx.from.id });
+  if (!user) {
+    user = await User.create({
+      telegramId: ctx.from.id,
+      username: ctx.from.username || ctx.from.first_name
+    });
   }
-  u.streak = (now - u.lastDaily <= wait * 2) ? u.streak + 1 : 1;
-  u.lastDaily = now;
-  const reward = 100 + Math.min((u.streak - 1) * 20, 100);
-  u.gold += reward;
-  return `🎁 Daily Reward claimed!\n+${reward} Gold\n🔥 Streak: ${u.streak} day(s)\n💰 Gold: ${u.gold}`;
+  return user;
 }
 
-async function handle(update) {
-  const cb = update.callback_query;
-  const msg = cb ? cb.message : update.message;
-  if (!msg) return;
-  const chatId = msg.chat.id;
-  const from = cb ? cb.from : msg.from;
-  const u = getPlayer(from.id, from.first_name);
-  const text = msg.text;
+function profileText(u) {
+  return `⚔️ NOXEN PROFILE\n\n👤 ${u.username}\n🛡️ Class: ${u.className}\n⭐ Level: ${u.level}\n✨ XP: ${u.xp}/100\n❤️ HP: ${u.hp}/${u.maxHp}\n⚔️ Attack: ${u.attack}\n🪙 Gold: ${u.gold}\n🧪 Potions: ${u.potions}\n🗡️ Weapon: ${u.weapon}`;
+}
 
-  try {
-    if (cb) {
-      const data = cb.data;
-      await api('answerCallbackQuery', { callback_query_id: cb.id });
+bot.start(async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.className === 'None') {
+    return ctx.reply('Welcome to NOXEN ⚔️\nChoose your class:', Markup.inlineKeyboard([
+      [Markup.button.callback('🛡️ Warrior', 'class_Warrior'), Markup.button.callback('🧙 Mage', 'class_Mage')],
+      [Markup.button.callback('🏹 Archer', 'class_Archer'), Markup.button.callback('🥷 Assassin', 'class_Assassin')]
+    ]));
+  }
+  return ctx.reply(profileText(user));
+});
 
-      if (data === 'menu_hunt') return await startBattle(chatId, u, from.id);
-      if (data === 'menu_profile') return await edit(chatId, msg.message_id, profileText(u), menuButtons());
-      if (data === 'menu_shop') return await edit(chatId, msg.message_id, shopText(u), shopButtons(u));
-      if (data === 'menu_skills') return await edit(chatId, msg.message_id, skillsText(u), menuButtons());
-      if (data === 'menu_class') return await edit(chatId, msg.message_id, 'Choose your class:', classButtons());
-      if (data === 'menu_heal') return await edit(chatId, msg.message_id, healPlayer(u), menuButtons());
-      if (data === 'menu_daily') return await edit(chatId, msg.message_id, claimDaily(u), menuButtons());
+bot.command('profile', async (ctx) => {
+  const user = await getUser(ctx);
+  ctx.reply(profileText(user));
+});
 
-      if (data === 'buy_potion') {
-        if (u.gold < 30) return await edit(chatId, msg.message_id, '[SYSTEM] You need 30 Gold.\n\n' + shopText(u), shopButtons
+bot.command('battle', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.className === 'None') return ctx.reply('Use /start choose class first.');
+  if (user.hp <= 0) return ctx.reply('You don faint 😵 Use /heal');
+  const enemy = enemies[Math.floor(Math.random() * enemies.length)];
+  user.enemyName = enemy.name;
+  user.enemyHp = enemy.hp;
+  await user.save();
+  ctx.reply(`👹 ${enemy.name} appear!\n❤️ Enemy HP: ${enemy.hp}\n❤️ Your HP: ${user.hp}/${user.maxHp}`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback('⚔️ Attack', 'battle_attack'), Markup.button.callback('🧪 Potion', 'battle_potion')],
+      [Markup.button.callback('🏃 Run', 'battle_run')]
+    ]));
+});
+
+bot.command('shop', async (ctx) => {
+  const user = await getUser(ctx);
+  ctx.reply(`🛒 NOXEN SHOP\n🪙 Gold: ${user.gold}\n\n🧪 Potion - 50 gold\n🗡️ Iron Sword (+10 attack) - 300 gold\n❤️ Full Heal - 100 gold`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback('🧪 Buy Potion', 'buy_potion')],
+      [Markup.button.callback('🗡️ Buy Iron Sword', 'buy_sword')],
+      [Markup.button.callback('❤️ Full Heal', 'buy_heal')]
+    ]));
+});
+
+bot.command('heal', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.potions <= 0) return ctx.reply('No potion. Buy for /shop');
+  user.potions -= 1;
+  user.hp = Math.min(user.maxHp, user.hp + 50);
+  await user.save();
+  ctx.reply(`🧪 Healed! HP: ${user.hp}/${user.maxHp}`);
+});
+
+bot.on('callback_query', async (ctx) => {
+  const data = ctx.callbackQuery.data;
+  const user = await getUser(ctx);
+  await ctx.answerCbQuery();
+
+  if (data.startsWith('class_')) {
+    const name = data.replace('class_', '');
+    user.className = name;
+    user.maxHp = classes[name].hp;
+    user.hp = classes[name].hp;
+    user.attack = classes[name].attack;
+    await user.save();
+    return ctx.editMessageText(`✅ You be ${name} now!\n\n${profileText(user)}\n\nUse /battle fight.`);
+  }
+
+  if (data === 'buy_potion') {
+    if (user.gold < 50) return ctx.editMessageText('Gold no reach 😅');
+    user.gold -= 50;
+    user.potions += 1;
+    await user.save();
+    return ctx.editMessageText(`✅ Potion bought!\n🧪 Potions: ${user.potions}\n🪙 Gold: ${user.gold}`);
+  }
+
+  if (data === 'buy_sword') {
+    if (user.weapon === 'Iron Sword') return ctx.editMessageText('You already get Iron Sword.');
+    if (user.gold < 300) return ctx.editMessageText('Gold no reach 😅');
+    user.gold -= 300;
+    user.attack += 10;
+    user.weapon = 'Iron Sword';
+    await user.save();
+    return ctx.editMessageText(`✅ Iron Sword bought!\n⚔️ Attack: ${user.attack}\n🪙 Gold: ${user.gold}`);
+  }
+
+  if (data === 'buy_heal') {
+    if (user.gold < 100) return ctx.editMessageText('Gold no reach 😅');
+    user.gold -= 100;
+    user.hp = user.maxHp;
+    await user.save();
+    return ctx.editMessageText(`❤️ Full HP!\nHP: ${user.hp}/${user.maxHp}\n🪙 Gold: ${user.gold}`);
+  }
+
+  if (data === 'battle_run') {
+    user.enemyHp = 0;
+    await user.save();
+    return ctx.editMessageText('🏃 You run commot!');
+  }
+
+  if (data === 'battle_potion') {
+    if (user.potions <= 0) return ctx.editMessageText('No potion 😅');
+    user.potions -= 1;
+    user.hp = Math.min(user.maxHp, user.hp + 50);
+    await user.save();
+    return ctx.editMessageText(`🧪 Healed! HP: ${user.hp}/${user.maxHp}\n👹 ${user.enemyName} HP: ${user.enemyHp}`,
+      Markup.inlineKeyboard([[Markup.button.callback('⚔️ Attack', 'battle_attack'), Markup.button.callback('🏃 Run', 'battle_run')]]));
+  }
+
+  if (data === 'battle_attack') {
+    if (user.enemyHp <= 0) return ctx.editMessageText('No enemy. Use /battle');
+    const enemy = enemies.find(e => e.name === user.enemyName) || enemies[0];
+    const damage = user.attack + Math.floor(Math.random() * 10);
+    user.enemyHp -= damage;
+
+    if (user.enemyHp <= 0) {
+      user.gold += enemy.gold;
+      user.xp += enemy.xp;
+      if (user.xp >= 100) {
+        user.level += 1;
+        user.xp -= 100;
+        user.maxHp += 20;
+        user.hp = user.maxHp;
+        user.attack += 3;
+      }
+      user.enemyHp = 0;
+      await user.save();
+      return ctx.editMessageText(`🏆 You defeat ${enemy.name}!\n🪙 +${enemy.gold} gold\n✨ +${enemy.xp} XP\n⭐ Level: ${user.level}\n❤️ HP: ${user.hp}/${user.maxHp}`);
+    }
+
+    const enemyDamage = enemy.attack + Math.floor(Math.random() * 8);
+    user.hp -= enemyDamage;
+    if (user.hp <= 0) {
+      user.hp = 0;
+      user.enemyHp = 0;
+      await user.save();
+      return ctx.editMessageText(`💀 ${enemy.name} defeat you!\nUse /heal or buy heal for /shop`);
+    }
+
+    await user.save();
+    return ctx.editMessageText(`⚔️ You deal ${damage} damage!\n👹 ${enemy.name} HP: ${user.enemyHp}\n💥 Enemy deal ${enemyDamage}\n❤️ Your HP: ${user.hp}/${user.maxHp}`,
+      Markup.inlineKeyboard([
+        [Markup.button.callback('⚔️ Attack', 'battle_attack'), Markup.button.callback('🧪 Potion', 'battle_potion')],
+        [Markup.button.callback('🏃 Run', 'battle_run')]
+      ]));
+  }
+});
+
+async function start() {
+  await mongoose.connect(process.env.MONGO_URI);
+  console.log('MongoDB connected');
+  await bot.launch();
+  console.log('NOXEN Bot started');
+}
+
+start().catch(err => {
+  console.error(err);
+  process.exit(1);
+});
+
+process.once('SIGINT', () => bot.stop('SIGINT'));
+process.once('SIGTERM', () => bot.stop('SIGTERM'));
