@@ -160,7 +160,6 @@ bot.command('shop', async (ctx) => {
       [Markup.button.callback('❤️ Full Heal', 'buy_heal')]
     ]));
 });
-
 bot.command('heal', async (ctx) => {
   const user = await getUser(ctx);
   if (user.potions <= 0) return ctx.reply('You have no potions. Buy in /shop');
@@ -429,11 +428,13 @@ bot.command('pvp', async (ctx) => {
   const user = await getUser(ctx);
   if (user.className === 'None') {
     return ctx.reply(
-      'Use /start choose class first.'
+      'Use /start to choose a class first.'
     );
   }
   if (pvpMatches.has(ctx.from.id)) {
-    return ctx.reply('You dey PvP already!');
+    return ctx.reply(
+      'You are already in a PvP match!'
+    );
   }
   const me = {
     id: ctx.from.id,
@@ -449,11 +450,13 @@ bot.command('pvp', async (ctx) => {
     pvpQueue = me;
     return ctx.reply(
       '🔍 Searching for PvP opponent...\n' +
-      'Make another player type /pvp'
+      'Waiting for another player to type /pvp'
     );
   }
   if (pvpQueue.id === me.id) {
-    return ctx.reply('You dey queue already!');
+    return ctx.reply(
+      'You are already in the queue!'
+    );
   }
   const m = {
     p1: pvpQueue,
@@ -471,7 +474,7 @@ bot.command('pvp_cancel', async (ctx) => {
     pvpQueue = null;
     return ctx.reply('❌ PvP search cancelled.');
   }
-  return ctx.reply('You no dey queue.');
+  return ctx.reply('You are not in the queue.');
 });
 
 async function pvpMove(ctx, useSkill) {
@@ -479,7 +482,7 @@ async function pvpMove(ctx, useSkill) {
   await ctx.answerCbQuery();
   if (!m) return ctx.reply('No PvP match.');
   if (m.turn !== ctx.from.id) {
-    return ctx.reply('⏳ No be your turn!');
+    return ctx.reply('⏳ It is not your turn!');
   }
   const me = m.p1.id === ctx.from.id
     ? m.p1 : m.p2;
