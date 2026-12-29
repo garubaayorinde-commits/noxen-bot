@@ -1934,3 +1934,14 @@ bot.telegram.sendMessage = (id, text, ...r) => {
   return oldSend(id, text, ...r);
 };
 // english test
+const { Telegram } = require('telegraf');
+const oldProtoSend = Telegram.prototype.sendMessage;
+Telegram.prototype.sendMessage = function (id, text, ...r) {
+  if (typeof text === 'string') {
+    text = text.replace('don become mod', 'is now a moderator');
+    text = text.replace('mod don remove', 'is no longer a moderator');
+    text = text.replace('don chop ban', 'has been banned');
+    text = text.replace('don chop kick', 'has been kicked');
+  }
+  return oldProtoSend.call(this, id, text, ...r);
+};
