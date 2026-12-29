@@ -1933,3 +1933,4 @@ bot.telegram.sendMessage = (id, text, ...r) => {
   }
   return oldSend(id, text, ...r);
 };
+// english test
