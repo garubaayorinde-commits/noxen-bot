@@ -360,6 +360,171 @@ bot.action('battle_run', async (ctx) => {
   await user.save();
   return ctx.reply('🏃 You ran away safely.');
 });
+let pvpQueue = null;
+const pvpMatches = new Map();
+
+function pvpKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback(
+      '⚔️ Attack', 'pvp_attack'
+    )],
+    [Markup.button.callback(
+      '✨ Skill', 'pvp_skill'
+    )],
+    [Markup.button.callback(
+      '🏃 Forfeit', 'pvp_run'
+    )]
+  ]);
+}
+
+function pvpText(m) {
+  const turn = m.turn === m.p1.id
+    ? m.p1.name : m.p2.name;
+  return `⚔️ PVP BATTLE\n\n` +
+    `👤 ${m.p1.name} (${m.p1.className})\n` +
+    `❤️ HP: ${m.p1.hp}/${m.p1.maxHp} ` +
+    `🔮 MP: ${m.p1.mp}/${m.p1.maxMp}\n\n` +
+    `👤 ${m.p2.name} (${m.p2.className})\n` +
+    `❤️ HP: ${m.p2.hp}/${m.p2.maxHp} ` +
+    `🔮 MP: ${m.p2.mp}/${m.p2.maxMp}\n\n` +
+    `🎯 Turn: ${turn}`;
+}
+
+async function sendPvp(ctx, m, text) {
+  const msg = `${text}\n\n${pvpText(m)}`;
+  await ctx.telegram.sendMessage(
+    m.p1.id, msg, pvpKeyboard()
+  );
+  await ctx.telegram.sendMessage(
+    m.p2.id, msg, pvpKeyboard()
+  );
+}
+
+async function endPvp(ctx, m, winner, loser) {
+  pvpMatches.delete(m.p1.id);
+  pvpMatches.delete(m.p2.id);
+  const w = await User.findOne({
+    telegramId: winner.id
+  });
+  if (w) {
+    w.gold += 150;
+    w.xp += 40;
+    if (w.xp >= 100) {
+      w.level += 1;
+      w.xp -= 100;
+      w.maxHp += 10;
+      w.attack += 2;
+    }
+    await w.save();
+  }
+  const text =
+    `🏆 ${winner.name} wins PvP!\n` +
+    `🪙 +150 gold ✨ +40 XP\n` +
+    `💀 ${loser.name} lost.`;
+  await ctx.telegram.sendMessage(m.p1.id, text);
+  await ctx.telegram.sendMessage(m.p2.id, text);
+}
+
+bot.command('pvp', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.className === 'None') {
+    return ctx.reply(
+      'Use /start choose class first.'
+    );
+  }
+  if (pvpMatches.has(ctx.from.id)) {
+    return ctx.reply('You dey PvP already!');
+  }
+  const me = {
+    id: ctx.from.id,
+    name: user.username,
+    className: user.className,
+    hp: user.maxHp,
+    maxHp: user.maxHp,
+    mp: user.maxMp,
+    maxMp: user.maxMp,
+    attack: user.attack
+  };
+  if (!pvpQueue) {
+    pvpQueue = me;
+    return ctx.reply(
+      '🔍 Searching for PvP opponent...\n' +
+      'Make another player type /pvp'
+    );
+  }
+  if (pvpQueue.id === me.id) {
+    return ctx.reply('You dey queue already!');
+  }
+  const m = {
+    p1: pvpQueue,
+    p2: me,
+    turn: pvpQueue.id
+  };
+  pvpQueue = null;
+  pvpMatches.set(m.p1.id, m);
+  pvpMatches.set(m.p2.id, m);
+  return sendPvp(ctx, m, '🔥 PvP found!');
+});
+
+bot.command('pvp_cancel', async (ctx) => {
+  if (pvpQueue && pvpQueue.id === ctx.from.id) {
+    pvpQueue = null;
+    return ctx.reply('❌ PvP search cancelled.');
+  }
+  return ctx.reply('You no dey queue.');
+});
+
+async function pvpMove(ctx, useSkill) {
+  const m = pvpMatches.get(ctx.from.id);
+  await ctx.answerCbQuery();
+  if (!m) return ctx.reply('No PvP match.');
+  if (m.turn !== ctx.from.id) {
+    return ctx.reply('⏳ No be your turn!');
+  }
+  const me = m.p1.id === ctx.from.id
+    ? m.p1 : m.p2;
+  const foe = m.p1.id === ctx.from.id
+    ? m.p2 : m.p1;
+  let dmg = me.attack +
+    Math.floor(Math.random() * 8);
+  let move = '⚔️ Attack';
+  if (useSkill) {
+    const skill = skills[me.className];
+    if (me.mp < skill.mp) {
+      return ctx.reply(
+        `🔮 Not enough MP! Need ${skill.mp}.`
+      );
+    }
+    me.mp -= skill.mp;
+    dmg = Math.floor(me.attack * skill.mult) +
+      Math.floor(Math.random() * 8);
+    move = `✨ ${skill.name}`;
+  }
+  foe.hp -= dmg;
+  if (foe.hp <= 0) {
+    foe.hp = 0;
+    return endPvp(ctx, m, me, foe);
+  }
+  m.turn = foe.id;
+  return sendPvp(
+    ctx, m,
+    `${move} ${me.name} dealt ${dmg} damage!`
+  );
+}
+
+bot.action('pvp_attack', ctx => pvpMove(ctx, false));
+bot.action('pvp_skill', ctx => pvpMove(ctx, true));
+
+bot.action('pvp_run', async (ctx) => {
+  const m = pvpMatches.get(ctx.from.id);
+  await ctx.answerCbQuery();
+  if (!m) return ctx.reply('No PvP match.');
+  const me = m.p1.id === ctx.from.id
+    ? m.p1 : m.p2;
+  const foe = m.p1.id === ctx.from.id
+    ? m.p2 : m.p1;
+  return endPvp(ctx, m, foe, me);
+});
 
 mongoose.connect(process.env.MONGO_URI)
   .then(() => {
