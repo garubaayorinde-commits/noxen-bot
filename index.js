@@ -22,7 +22,9 @@ const userSchema = new mongoose.Schema({
   potions: { type: Number, default: 3 },
   weapon: { type: String, default: 'Wooden Sword' },
   enemyHp: { type: Number, default: 0 },
-  enemyName: { type: String, default: '' }
+  enemyName: { type: String, default: '' },
+  lastDaily: { type: Date, default: null },
+  dailyStreak: { type: Number, default: 0 }
 });
 const User = mongoose.models.User || mongoose.model('User', userSchema);
 
@@ -52,7 +54,7 @@ async function getUser(ctx) {
 }
 
 function profileText(u) {
-  return `⚔️ NOXEN PROFILE\n\n👤 ${u.username}\n🛡️ Class: ${u.className}\n⭐ Level: ${u.level}\n✨ XP: ${u.xp}/100\n❤️ HP: ${u.hp}/${u.maxHp}\n⚔️ Attack: ${u.attack}\n🪙 Gold: ${u.gold}\n🧪 Potions: ${u.potions}\n🗡️ Weapon: ${u.weapon}`;
+  return `⚔️ NOXEN PROFILE\n\n👤 ${u.username}\n🛡️ Class: ${u.className}\n⭐ Level: ${u.level}\n✨ XP: ${u.xp}/100\n❤️ HP: ${u.hp}/${u.maxHp}\n⚔️ Attack: ${u.attack}\n🪙 Gold: ${u.gold}\n🧪 Potions: ${u.potions}\n🗡️ Weapon: ${u.weapon}\n🔥 Daily Streak: ${u.dailyStreak || 0}`;
 }
 
 bot.start(async (ctx) => {
@@ -68,7 +70,38 @@ bot.start(async (ctx) => {
 
 bot.command('profile', async (ctx) => {
   const user = await getUser(ctx);
-  ctx.reply(profileText(user));
+  const text = profileText(user);
+  try {
+    const photos = await ctx.telegram.getUserProfilePhotos(ctx.from.id, 0, 1);
+    if (photos.total_count > 0) {
+      const fileId = photos.photos[0].at(-1).file_id;
+      return ctx.replyWithPhoto(fileId, { caption: text });
+    }
+  } catch (err) {
+    console.log('PFP error:', err.message);
+  }
+  return ctx.reply(text);
+});
+
+bot.command('daily', async (ctx) => {
+  const user = await getUser(ctx);
+  const now = new Date();
+  const today = now.toDateString();
+  if (user.lastDaily && new Date(user.lastDaily).toDateString() === today) {
+    return ctx.reply(`⏳ You don already claim today reward!\n🔥 Current streak: ${user.dailyStreak || 0} day(s)\nCome back tomorrow.`);
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (user.lastDaily && new Date(user.lastDaily).toDateString() === yesterday.toDateString()) {
+    user.dailyStreak = (user.dailyStreak || 0) + 1;
+  } else {
+    user.dailyStreak = 1;
+  }
+  const reward = 100 + (user.dailyStreak * 20);
+  user.gold += reward;
+  user.lastDaily = now;
+  await user.save();
+  return ctx.reply(`🎁 Daily Reward Claimed!\n🪙 +${reward} gold\n🔥 Streak: ${user.dailyStreak} day(s)\n💰 Balance: ${user.gold} gold`);
 });
 
 bot.command('battle', async (ctx) => {
@@ -201,7 +234,9 @@ bot.on('callback_query', async (ctx) => {
 });
 
 async function start() {
-  await mongoose.connect(process.env.MONGO_URI);
+  const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
+  if (!uri) throw new Error('MONGODB_URI is missing');
+  await mongoose.connect(uri);
   console.log('MongoDB connected');
   await bot.launch();
   console.log('NOXEN Bot started');
