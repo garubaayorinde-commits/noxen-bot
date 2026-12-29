@@ -1054,3 +1054,121 @@ async function allocate(ctx, type) {
 
 bot.action('sys_agi', ctx => allocate(ctx, 'agi'));
 bot.action('sys_mp', ctx => allocate(ctx, 'mp'));
+
+const dailyQuests = [
+  ['💪 Strength Training', 'Complete 100 push-ups'],
+  ['🏃 Endurance Run', 'Run 10km'],
+  ['⚔️ Weapon Training', 'Swing your weapon 500 times'],
+  ['🧘 Mana Meditation', 'Meditate and control your mana'],
+  ['👹 Monster Hunt Training', 'Hunt training monsters']
+];
+
+function todayQuest() {
+  const day = Math.floor(
+    Date.now() / 86400000
+  );
+  return dailyQuests[day % dailyQuests.length];
+}
+
+const penaltyOwed = new Map();
+const penaltyFights = new Map();
+
+const PenaltyData = mongoose.model(
+  'PenaltyData',
+  new mongoose.Schema({
+    telegramId: { type: Number, unique: true },
+    owed: { type: Boolean, default: false }
+  })
+);
+
+PenaltyData.find().then(rows => {
+  rows.forEach(r =>
+    penaltyOwed.set(r.telegramId, r.owed)
+  );
+}).catch(err => console.error(err));
+
+setInterval(async () => {
+  for (const [id, owed] of penaltyOwed) {
+    await PenaltyData.findOneAndUpdate(
+      { telegramId: id },
+      { owed },
+      { upsert: true }
+    ).catch(() => {});
+  }
+}, 5000);
+
+const oldGetSystem2 = getSystem;
+getSystem = function(id) {
+  const before = systemData.get(id);
+  const today = new Date().toDateString();
+  if (before && before.date !== today &&
+      !before.done) {
+    penaltyOwed.set(id, true);
+  }
+  return oldGetSystem2(id);
+};
+
+bot.catch(async (err, ctx) => {
+  if (!err.message) return console.error(err);
+  if (err.message.startsWith('COOLDOWN:')) {
+    const sec = Number(err.message.split(':')[1]);
+    return ctx.reply(
+      `[NOTIFICATION]\n⏳ Training cooldown!\n` +
+      `Wait ${Math.floor(sec / 60)}m ${sec % 60}s.`
+    );
+  }
+  console.error(err);
+});
+
+bot.command('dailyquest', async (ctx) => {
+  const s = getSystem(ctx.from.id);
+  const q = todayQuest();
+  if (penaltyOwed.get(ctx.from.id)) {
+    return ctx.reply(
+      `[WARNING]\n⚠️ You failed yesterday's quest!\n` +
+      `You have been transferred to the Penalty Zone.\n\n` +
+      `Use /penalty to fight the boss.`
+    );
+  }
+  return ctx.reply(
+    `[DAILY QUEST]\n\n${q[0]}\n${q[1]}\n\n` +
+    `Progress: ${s.done ? 'COMPLETE ✅' : s.progress + '/5'}\n` +
+    `🎁 Reward: +3 Stat Points, +100 Gold, +20 XP\n\n` +
+    `Use /system and tap 💪 Train.`
+  );
+});
+
+function penaltyKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback(
+      '⚔️ Attack', 'penalty_attack'
+    )],
+    [Markup.button.callback(
+      '✨ Skill', 'penalty_skill'
+    )],
+    [Markup.button.callback(
+      '🏃 Run', 'penalty_run'
+    )]
+  ]);
+}
+
+bot.command('penalty', async (ctx) => {
+  const user = await getUser(ctx);
+  getSystem(ctx.from.id);
+  if (!penaltyOwed.get(ctx.from.id)) {
+    return ctx.reply(
+      '[SYSTEM]\nNo penalty. Complete your Daily Quest.'
+    );
+  }
+  penaltyFights.set(ctx.from.id, {
+    bossHp: 300,
+    bossMaxHp: 300,
+    hp: user.hp,
+    mp: user.mp
+  });
+  return ctx.reply(
+    `⚠️ PENALTY ZONE ⚠️\n\n` +
+    `👹 Giant Desert Centipede Lv.30\n` +
+    `❤️ Boss HP: 300/300\n\n` +
+    `👤 ${user.username}\n` +
+    `❤️ HP: ${user.hp}/${user.maxHp}\n`
