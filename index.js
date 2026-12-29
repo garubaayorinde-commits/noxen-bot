@@ -106,6 +106,19 @@ bot.command('profile', async (ctx) => {
   return ctx.reply(text);
 });
 
+bot.command('top', async (ctx) => {
+  const users = await User.find({ className: { $ne: 'None' } })
+    .sort({ level: -1, xp: -1, gold: -1 })
+    .limit(10);
+  if (!users.length) return ctx.reply('🏆 No players yet.');
+  const medals = ['🥇', '🥈', '🥉'];
+  const lines = users.map((u, i) => {
+    const rank = medals[i] || `${i + 1}.`;
+    return `${rank} ${u.username} (${u.className})\n⭐ Level ${u.level} | ✨ ${u.xp} XP | 🪙 ${u.gold} gold`;
+  });
+  return ctx.reply(`🏆 NOXEN LEADERBOARD\n\n${lines.join('\n\n')}`);
+});
+
 bot.command('daily', async (ctx) => {
   const user = await getUser(ctx);
   const now = new Date();
@@ -135,8 +148,7 @@ bot.command('battle', async (ctx) => {
   user.enemyName = enemy.name;
   user.enemyHp = enemy.hp;
   await user.save();
-  ctx.reply(`👹 A ${enemy.name} appeared!\n❤️ Enemy HP: ${enemy.hp}\n❤️ Your HP: ${user.hp}/${user.maxHp}\n🔮 Your MP: ${user.mp}/${user.maxMp}`,
-    battleKeyboard(user));
+  ctx.reply(`👹 A ${enemy.name} appeared!\n❤️ Enemy HP: ${enemy.hp}\n❤️ Your HP: ${user.hp}/${user.maxHp}\n🔮 Your MP: ${user.mp}/${user.maxMp}`, battleKeyboard(user));
 });
 
 bot.command('shop', async (ctx) => {
@@ -151,142 +163,4 @@ bot.command('shop', async (ctx) => {
 
 bot.command('heal', async (ctx) => {
   const user = await getUser(ctx);
-  if (user.potions <= 0) return ctx.reply('You have no potions. Buy one in /shop');
-  user.potions -= 1;
-  user.hp = Math.min(user.maxHp, user.hp + 50);
-  await user.save();
-  ctx.reply(`🧪 Healed! HP: ${user.hp}/${user.maxHp}`);
-});
-
-bot.on('callback_query', async (ctx) => {
-  const data = ctx.callbackQuery.data;
-  const user = await getUser(ctx);
-  await ctx.answerCbQuery();
-
-  if (data.startsWith('class_')) {
-    const name = data.replace('class_', '');
-    user.className = name;
-    user.maxHp = classes[name].hp;
-    user.hp = classes[name].hp;
-    user.maxMp = classes[name].mp;
-    user.mp = classes[name].mp;
-    user.attack = classes[name].attack;
-    await user.save();
-    return ctx.editMessageText(`✅ You are now ${name}!\n\n${profileText(user)}\n\nUse /battle to fight.`);
-  }
-
-  if (data === 'buy_potion') {
-    if (user.gold < 50) return ctx.editMessageText('Not enough gold 😅');
-    user.gold -= 50;
-    user.potions += 1;
-    await user.save();
-    return ctx.editMessageText(`✅ Potion bought!\n🧪 Potions: ${user.potions}\n🪙 Gold: ${user.gold}`);
-  }
-
-  if (data === 'buy_sword') {
-    if (user.weapon === 'Iron Sword') return ctx.editMessageText('You already have an Iron Sword.');
-    if (user.gold < 300) return ctx.editMessageText('Not enough gold 😅');
-    user.gold -= 300;
-    user.attack += 10;
-    user.weapon = 'Iron Sword';
-    await user.save();
-    return ctx.editMessageText(`✅ Iron Sword bought!\n⚔️ Attack: ${user.attack}\n🪙 Gold: ${user.gold}`);
-  }
-
-  if (data === 'buy_heal') {
-    if (user.gold < 100) return ctx.editMessageText('Not enough gold 😅');
-    user.gold -= 100;
-    user.hp = user.maxHp;
-    user.mp = user.maxMp;
-    await user.save();
-    return ctx.editMessageText(`❤️ Full HP and MP!\nHP: ${user.hp}/${user.maxHp}\nMP: ${user.mp}/${user.maxMp}\n🪙 Gold: ${user.gold}`);
-  }
-
-  if (data === 'battle_run') {
-    user.enemyHp = 0;
-    await user.save();
-    return ctx.editMessageText('🏃 You ran away!');
-  }
-
-  if (data === 'battle_potion') {
-    if (user.potions <= 0) return ctx.editMessageText('You have no potions 😅');
-    user.potions -= 1;
-    user.hp = Math.min(user.maxHp, user.hp + 50);
-    await user.save();
-    return ctx.editMessageText(`🧪 Healed! HP: ${user.hp}/${user.maxHp}\n🔮 MP: ${user.mp}/${user.maxMp}\n👹 ${user.enemyName} HP: ${user.enemyHp}`,
-      battleKeyboard(user));
-  }
-
-  if (data === 'battle_attack' || data === 'battle_skill') {
-    if (user.enemyHp <= 0) return ctx.editMessageText('No enemy found. Use /battle');
-    const enemy = enemies.find(e => e.name === user.enemyName) || enemies[0];
-    const skill = skills[user.className];
-    let damage;
-    let moveText;
-
-    if (data === 'battle_skill') {
-      if (user.mp < skill.mp) {
-        return ctx.editMessageText(`🔮 Not enough MP!\n${skill.name} needs ${skill.mp} MP.\nYour MP: ${user.mp}/${user.maxMp}\n\nUse Attack to gain +5 MP.`,
-          battleKeyboard(user));
-      }
-      user.mp -= skill.mp;
-      damage = Math.floor(user.attack * skill.mult) + Math.floor(Math.random() * 10);
-      moveText = `✨ ${skill.name} dealt ${damage} damage!`;
-    } else {
-      damage = user.attack + Math.floor(Math.random() * 10);
-      user.mp = Math.min(user.maxMp, user.mp + 5);
-      moveText = `⚔️ You dealt ${damage} damage!`;
-    }
-
-    user.enemyHp -= damage;
-
-    if (user.enemyHp <= 0) {
-      user.gold += enemy.gold;
-      user.xp += enemy.xp;
-      let levelText = '';
-      if (user.xp >= 100) {
-        user.level += 1;
-        user.xp -= 100;
-        user.maxHp += 20;
-        user.maxMp += 10;
-        user.hp = user.maxHp;
-        user.mp = user.maxMp;
-        user.attack += 3;
-        levelText = `\n🎉 Level up! You are now Level ${user.level}`;
-      }
-      user.enemyHp = 0;
-      await user.save();
-      return ctx.editMessageText(`${moveText}\n🏆 You defeated the ${enemy.name}!\n🪙 +${enemy.gold} gold\n✨ +${enemy.xp} XP\n⭐ Level: ${user.level}${levelText}\n❤️ HP: ${user.hp}/${user.maxHp}\n🔮 MP: ${user.mp}/${user.maxMp}`);
-    }
-
-    const enemyDamage = enemy.attack + Math.floor(Math.random() * 8);
-    user.hp -= enemyDamage;
-    if (user.hp <= 0) {
-      user.hp = 0;
-      user.enemyHp = 0;
-      await user.save();
-      return ctx.editMessageText(`💀 The ${enemy.name} defeated you!\nUse /heal or buy a heal in /shop`);
-    }
-
-    await user.save();
-    return ctx.editMessageText(`${moveText}\n👹 ${enemy.name} HP: ${user.enemyHp}\n💥 The enemy dealt ${enemyDamage} damage\n❤️ Your HP: ${user.hp}/${user.maxHp}\n🔮 Your MP: ${user.mp}/${user.maxMp}`,
-      battleKeyboard(user));
-  }
-});
-
-async function start() {
-  const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
-  if (!uri) throw new Error('MONGODB_URI is missing');
-  await mongoose.connect(uri);
-  console.log('MongoDB connected');
-  await bot.launch();
-  console.log('NOXEN Bot started');
-}
-
-start().catch(err => {
-  console.error(err);
-  process.exit(1);
-});
-
-process.once('SIGINT', () => bot.stop('SIGINT'));
-process.once('SIGTERM', () => bot.stop('SIGTERM'));
+  if (user.potions <= 0) return ctx.reply('You have
