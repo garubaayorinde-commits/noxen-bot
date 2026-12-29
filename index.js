@@ -1284,3 +1284,216 @@ setInterval(async () => {
     console.error(err);
   }
 }, 4000);
+
+// Solo Gate Dungeon
+const gates = {
+  E: { req: 1, hp: 60, atk: 6, gold: 80, xp: 30 },
+  D: { req: 5, hp: 110, atk: 10, gold: 150, xp: 55 },
+  C: { req: 10, hp: 180, atk: 15, gold: 260, xp: 90 },
+  B: { req: 15, hp: 280, atk: 21, gold: 420, xp: 140 },
+  A: { req: 20, hp: 420, atk: 28, gold: 650, xp: 210 },
+  S: { req: 25, hp: 650, atk: 38, gold: 1000, xp: 320 }
+};
+
+const gateMonsters = [
+  '👺 Goblin', '🐺 Dire Wolf',
+  '💀 Skeleton', '👹 Orc',
+  '🕷️ Giant Spider', '🧌 Troll'
+];
+
+const gateBosses = {
+  E: '👹 Goblin King',
+  D: '🐺 Alpha Dire Wolf',
+  C: '💀 Skeleton Knight',
+  B: '🧌 Troll Chief',
+  A: '🐍 Giant Serpent',
+  S: '🐉 Ancient Dragon'
+};
+
+const gateFights = new Map();
+
+bot.command('gate', async (ctx) => {
+  const user = await getUser(ctx);
+  const rows = Object.keys(gates).map(r => [
+    Markup.button.callback(
+      `${r}-Rank Gate (Lv.${gates[r].req}+)`,
+      `gate_${r}`
+    )
+  ]);
+  return ctx.reply(
+    `🚪 GATES\n\n👤 ${user.username} Lv.${user.level}\n` +
+    `❤️ HP: ${user.hp}/${user.maxHp}\n\n` +
+    `Choose a gate. 3 floors, then Boss!`,
+    Markup.inlineKeyboard(rows)
+  );
+});
+
+function gateKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback(
+      '⚔️ Attack', 'gate_attack'
+    )],
+    [Markup.button.callback(
+      '✨ Skill', 'gate_skill'
+    )],
+    [Markup.button.callback(
+      '🏃 Escape Gate', 'gate_run'
+    )]
+  ]);
+}
+
+function spawnGateMonster(f) {
+  const g = gates[f.rank];
+  const boss = f.floor > 3;
+  f.boss = boss;
+  f.monster = boss
+    ? gateBosses[f.rank]
+    : gateMonsters[
+        Math.floor(Math.random() *
+          gateMonsters.length)
+      ];
+  f.monsterMaxHp = boss
+    ? g.hp * 2
+    : g.hp + (f.floor - 1) * 20;
+  f.monsterHp = f.monsterMaxHp;
+  f.monsterAtk = boss ? g.atk + 8 : g.atk;
+}
+
+function gateText(user, f, extra) {
+  return `${extra ? extra + '\n\n' : ''}` +
+    `🚪 ${f.rank}-Rank Gate\n` +
+    `${f.boss ? '👑 BOSS FLOOR' :
+      '🏯 Floor ' + f.floor + '/3'}\n\n` +
+    `${f.monster}\n` +
+    `❤️ Monster HP: ${f.monsterHp}/${f.monsterMaxHp}\n\n` +
+    `👤 ${user.username}\n` +
+    `❤️ HP: ${f.hp}/${user.maxHp}\n` +
+    `🔮 MP: ${f.mp}/${user.maxMp}`;
+}
+
+Object.keys(gates).forEach(rank => {
+  bot.action(`gate_${rank}`, async (ctx) => {
+    await ctx.answerCbQuery();
+    const user = await getUser(ctx);
+    if (user.level < gates[rank].req) {
+      return ctx.reply(
+        `🔒 Need Lv.${gates[rank].req} for ${rank}-Rank Gate.`
+      );
+    }
+    const f = {
+      rank, floor: 1,
+      hp: user.hp, mp: user.mp
+    };
+    spawnGateMonster(f);
+    gateFights.set(ctx.from.id, f);
+    return ctx.reply(
+      gateText(user, f, '🚪 You entered the gate!'),
+      gateKeyboard()
+    );
+  });
+});
+
+async function gateMove(ctx, useSkill) {
+  await ctx.answerCbQuery();
+  const f = gateFights.get(ctx.from.id);
+  if (!f) return ctx.reply('No gate fight. Use /gate');
+  const user = await getUser(ctx);
+  const e = getExtra(ctx.from.id);
+  let dmg = user.attack +
+    Math.floor(Math.random() * 10);
+  let move = '⚔️ Attack';
+  if (useSkill) {
+    const skill = skills[user.className];
+    if (f.mp < skill.mp) {
+      return ctx.reply(
+        `🔮 Not enough MP! Need ${skill.mp}.`
+      );
+    }
+    f.mp -= skill.mp;
+    dmg = Math.floor(user.attack * skill.mult) +
+      Math.floor(Math.random() * 10);
+    move = `✨ ${skill.name}`;
+  }
+  f.monsterHp -= dmg;
+  if (f.monsterHp <= 0) {
+    if (f.boss) {
+      const g = gates[f.rank];
+      gateFights.delete(ctx.from.id);
+      user.hp = Math.max(1, f.hp);
+      user.mp = f.mp;
+      user.gold += g.gold;
+      user.xp += g.xp;
+      let levelText = '';
+      while (user.xp >= user.level * 100) {
+        user.xp -= user.level * 100;
+        user.level += 1;
+        user.maxHp += 20;
+        user.maxMp += 10;
+        user.attack += 3;
+        user.defense += 2;
+        user.hp = user.maxHp;
+        user.mp = user.maxMp;
+        levelText += `\n🎉 LEVEL UP! Lv.${user.level}`;
+      }
+      await user.save();
+      return ctx.reply(
+        `🏆 GATE CLEARED!\n` +
+        `${move} dealt ${dmg} damage!\n` +
+        `${f.monster} defeated!\n\n` +
+        `🪙 +${g.gold} Gold\n⭐ +${g.xp} XP` +
+        levelText
+      );
+    }
+    f.floor += 1;
+    spawnGateMonster(f);
+    return ctx.reply(
+      gateText(user, f,
+        `✅ ${move} dealt ${dmg}! Monster defeated!`),
+      gateKeyboard()
+    );
+  }
+  let monsterText = '';
+  if (Math.random() * 100 <
+      Math.min(30, e.agility * 2)) {
+    monsterText = '⚡ You dodged!';
+  } else {
+    const mdmg = Math.max(1,
+      f.monsterAtk - Math.floor(user.defense / 2) +
+      Math.floor(Math.random() * 6));
+    f.hp -= mdmg;
+    monsterText =
+      `${f.monster} dealt ${mdmg} damage!`;
+  }
+  if (f.hp <= 0) {
+    gateFights.delete(ctx.from.id);
+    user.hp = 1;
+    user.mp = f.mp;
+    await user.save();
+    return ctx.reply(
+      `💀 You died in the ${f.rank}-Rank Gate!\n` +
+      `❤️ HP left: 1. Heal and try again.`
+    );
+  }
+  return ctx.reply(
+    gateText(user, f,
+      `${move} dealt ${dmg} damage!\n${monsterText}`),
+    gateKeyboard()
+  );
+}
+
+bot.action('gate_attack',
+  ctx => gateMove(ctx, false));
+bot.action('gate_skill',
+  ctx => gateMove(ctx, true));
+bot.action('gate_run', async (ctx) => {
+  await ctx.answerCbQuery();
+  const f = gateFights.get(ctx.from.id);
+  gateFights.delete(ctx.from.id);
+  if (f) {
+    const user = await getUser(ctx);
+    user.hp = Math.max(1, f.hp);
+    user.mp = f.mp;
+    await user.save();
+  }
+  return ctx.reply('🏃 You escaped the gate.');
+});
