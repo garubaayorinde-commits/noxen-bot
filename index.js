@@ -893,3 +893,164 @@ setInterval(async () => {
     ).catch(() => {});
   }
 }, 5000);
+
+const systemExtra = new Map();
+
+const SystemExtra = mongoose.model(
+  'SystemExtra',
+  new mongoose.Schema({
+    telegramId: { type: Number, unique: true },
+    agility: { type: Number, default: 0 },
+    lastTrain: { type: Number, default: 0 }
+  })
+);
+
+SystemExtra.find().then(rows => {
+  rows.forEach(r => {
+    systemExtra.set(r.telegramId, {
+      agility: r.agility,
+      lastTrain: r.lastTrain
+    });
+  });
+}).catch(err => console.error(err));
+
+setInterval(async () => {
+  for (const [id, e] of systemExtra) {
+    await SystemExtra.findOneAndUpdate(
+      { telegramId: id },
+      { agility: e.agility, lastTrain: e.lastTrain },
+      { upsert: true }
+    ).catch(() => {});
+  }
+}, 5000);
+
+function getExtra(id) {
+  if (!systemExtra.has(id)) {
+    systemExtra.set(id, {
+      agility: 0,
+      lastTrain: 0
+    });
+  }
+  return systemExtra.get(id);
+}
+
+const oldGetSystem = getSystem;
+getSystem = function(id) {
+  const s = oldGetSystem(id);
+  const e = getExtra(id);
+  return new Proxy(s, {
+    set(target, prop, value) {
+      if (prop === 'progress' &&
+          value > target.progress) {
+        const wait = 120000 -
+          (Date.now() - e.lastTrain);
+        if (wait > 0) {
+          throw new Error(
+            'COOLDOWN:' + Math.ceil(wait / 1000)
+          );
+        }
+        e.lastTrain = Date.now();
+      }
+      target[prop] = value;
+      return true;
+    }
+  });
+};
+
+bot.catch(async (err, ctx) => {
+  if (err.message &&
+      err.message.startsWith('COOLDOWN:')) {
+    const sec = Number(err.message.split(':')[1]);
+    const min = Math.floor(sec / 60);
+    const rest = sec % 60;
+    return ctx.reply(
+      `[NOTIFICATION]\n⏳ Training cooldown!\n` +
+      `Wait ${min}m ${rest}s before training again.`
+    );
+  }
+  console.error(err);
+});
+
+function systemKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback(
+      '📋 Daily Quest', 'sys_quest'
+    )],
+    [Markup.button.callback(
+      '💪 Train', 'sys_train'
+    )],
+    [
+      Markup.button.callback('💥 STR +', 'sys_str'),
+      Markup.button.callback('❤️ VIT +', 'sys_vit')
+    ],
+    [
+      Markup.button.callback('🔮 INT +', 'sys_int'),
+      Markup.button.callback('⚡ AGI +', 'sys_agi')
+    ],
+    [Markup.button.callback(
+      '🌀 MP +', 'sys_mp'
+    )]
+  ]);
+}
+
+async function systemText(ctx) {
+  const user = await getUser(ctx);
+  const s = getSystem(ctx.from.id);
+  const e = getExtra(ctx.from.id);
+  return `[SYSTEM]\n\n` +
+    `👤 Player: ${user.username}\n` +
+    `🎭 Class: ${user.className}\n` +
+    `⭐ Level: ${user.level}  ✨ XP: ${user.xp}/100\n` +
+    `❤️ HP: ${user.hp}/${user.maxHp}\n` +
+    `🔮 MP: ${user.mp}/${user.maxMp}\n` +
+    `💥 Attack: ${user.attack}\n` +
+    `⚡ Agility: ${e.agility}\n` +
+    `🪙 Gold: ${user.gold}\n\n` +
+    `📊 Stat Points: ${s.points}\n` +
+    `📋 Daily Quest: ${s.done ? 'COMPLETE ✅' : s.progress + '/5 training'}`;
+}
+
+async function allocate(ctx, type) {
+  await ctx.answerCbQuery();
+  const s = getSystem(ctx.from.id);
+  if (s.points <= 0) {
+    return ctx.reply(
+      '[NOTIFICATION]\nNo stat points available.'
+    );
+  }
+  const user = await getUser(ctx);
+  const e = getExtra(ctx.from.id);
+  s.points -= 1;
+  let msg = '';
+  if (type === 'str') {
+    user.attack += 2;
+    msg = `💥 Strength increased!\nAttack: ${user.attack}`;
+  }
+  if (type === 'vit') {
+    user.maxHp += 10;
+    user.hp += 10;
+    msg = `❤️ Vitality increased!\nMax HP: ${user.maxHp}`;
+  }
+  if (type === 'int') {
+    user.maxMp += 10;
+    user.mp += 10;
+    msg = `🔮 Intelligence increased!\nMax MP: ${user.maxMp}`;
+  }
+  if (type === 'agi') {
+    e.agility += 1;
+    msg = `⚡ Agility increased!\nAgility: ${e.agility}`;
+  }
+  if (type === 'mp') {
+    user.maxMp += 15;
+    user.mp += 15;
+    msg = `🌀 MP increased!\nMax MP: ${user.maxMp}`;
+  }
+  await user.save();
+  return ctx.reply(
+    `[NOTIFICATION]\n${msg}\n` +
+    `📊 Points left: ${s.points}`
+  );
+}
+
+bot.action('sys_agi', ctx => allocate(ctx, 'agi'));
+bot.action('sys_mp', ctx => allocate(ctx, 'mp'));
