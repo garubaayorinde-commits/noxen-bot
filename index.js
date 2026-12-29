@@ -1256,3 +1256,31 @@ bot.action('penalty_run', async (ctx) => {
     '🏃 You escaped... but penalty still dey. Use /penalty when ready.'
   );
 });
+
+// Level up stat points
+const knownLevels = new Map();
+let levelsLoaded = false;
+
+setInterval(async () => {
+  try {
+    const users = await User.find();
+    for (const u of users) {
+      const old = knownLevels.get(u.telegramId);
+      if (levelsLoaded && old !== undefined &&
+          u.level > old) {
+        const gained = (u.level - old) * 3;
+        getExtra(u.telegramId).statPoints += gained;
+        bot.telegram.sendMessage(
+          u.telegramId,
+          `[LEVEL UP]\n🎉 You reached Lv.${u.level}!\n` +
+          `✨ +${gained} Stat Points\n` +
+          `Use /system to allocate them.`
+        ).catch(() => {});
+      }
+      knownLevels.set(u.telegramId, u.level);
+    }
+    levelsLoaded = true;
+  } catch (err) {
+    console.error(err);
+  }
+}, 4000);
