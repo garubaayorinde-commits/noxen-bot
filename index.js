@@ -1518,3 +1518,320 @@ gates.C = { req: 14, hp: 430, atk: 28, gold: 380, xp: 130 };
 gates.B = { req: 20, hp: 650, atk: 38, gold: 600, xp: 200 };
 gates.A = { req: 27, hp: 950, atk: 50, gold: 900, xp: 300 };
 gates.S = { req: 35, hp: 1500, atk: 65, gold: 1500, xp: 450 };
+
+// Mod Commands
+async function isMod(ctx) {
+  if (ctx.chat.type === 'private') return false;
+  const member = await ctx.telegram
+    .getChatMember(ctx.chat.id, ctx.from.id);
+  return ['administrator', 'creator']
+    .includes(member.status);
+}
+
+function modTarget(ctx) {
+  const reply = ctx.message.reply_to_message;
+  return reply ? reply.from : null;
+}
+
+async function modCheck(ctx) {
+  if (!(await isMod(ctx))) {
+    await ctx.reply('🚫 Admins only.');
+    return null;
+  }
+  const target = modTarget(ctx);
+  if (!target) {
+    await ctx.reply(
+      'Reply to the person message first.'
+    );
+    return null;
+  }
+  if (target.id === ctx.from.id) {
+    await ctx.reply('You no fit mod yourself 😅');
+    return null;
+  }
+  return target;
+}
+
+bot.command('ban', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  await ctx.telegram.banChatMember(
+    ctx.chat.id, target.id
+  );
+  return ctx.reply(
+    `🔨 ${target.first_name} don chop ban.`
+  );
+});
+
+bot.command('unban', async (ctx) => {
+  if (!(await isMod(ctx))) {
+    return ctx.reply('🚫 Admins only.');
+  }
+  const target = modTarget(ctx);
+  if (!target) {
+    return ctx.reply('Reply to their message.');
+  }
+  await ctx.telegram.unbanChatMember(
+    ctx.chat.id, target.id
+  );
+  return ctx.reply(
+    `✅ ${target.first_name} unbanned.`
+  );
+});
+
+bot.command('kick', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  await ctx.telegram.banChatMember(
+    ctx.chat.id, target.id
+  );
+  await ctx.telegram.unbanChatMember(
+    ctx.chat.id, target.id
+  );
+  return ctx.reply(
+    `👢 ${target.first_name} don chop kick.`
+  );
+});
+
+bot.command('mute', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  const mins = parseInt(
+    ctx.message.text.split(' ')[1]
+  ) || 10;
+  await ctx.telegram.restrictChatMember(
+    ctx.chat.id, target.id,
+    {
+      permissions: { can_send_messages: false },
+      until_date: Math.floor(Date.now() / 1000) +
+        mins * 60
+    }
+  );
+  return ctx.reply(
+    `🔇 ${target.first_name} muted for ${mins} mins.`
+  );
+});
+
+bot.command('unmute', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  await ctx.telegram.restrictChatMember(
+    ctx.chat.id, target.id,
+    {
+      permissions: {
+        can_send_messages: true,
+        can_send_photos: true,
+        can_send_videos: true,
+        can_send_documents: true,
+        can_send_audios: true,
+        can_send_voice_notes: true,
+        can_send_video_notes: true,
+        can_send_polls: true,
+        can_send_other_messages: true,
+        can_add_web_page_previews: true
+      }
+    }
+  );
+  return ctx.reply(
+    `🔊 ${target.first_name} unmuted.`
+  );
+});
+
+// Mod Commands
+async function isMod(ctx) {
+  if (ctx.chat.type === 'private') return false;
+  const member = await ctx.telegram
+    .getChatMember(ctx.chat.id, ctx.from.id);
+  return ['administrator', 'creator']
+    .includes(member.status);
+}
+
+function modTarget(ctx) {
+  const reply = ctx.message.reply_to_message;
+  return reply ? reply.from : null;
+}
+
+async function modCheck(ctx) {
+  if (!(await isMod(ctx))) {
+    await ctx.reply('🚫 Admins only.');
+    return null;
+  }
+  const target = modTarget(ctx);
+  if (!target) {
+    await ctx.reply(
+      'Reply to the person message first.'
+    );
+    return null;
+  }
+  if (target.id === ctx.from.id) {
+    await ctx.reply('You no fit mod yourself 😅');
+    return null;
+  }
+  return target;
+}
+
+bot.command('ban', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  await ctx.telegram.banChatMember(
+    ctx.chat.id, target.id
+  );
+  return ctx.reply(
+    `🔨 ${target.first_name} don chop ban.`
+  );
+});
+
+bot.command('unban', async (ctx) => {
+  if (!(await isMod(ctx))) {
+    return ctx.reply('🚫 Admins only.');
+  }
+  const target = modTarget(ctx);
+  if (!target) {
+    return ctx.reply('Reply to their message.');
+  }
+  await ctx.telegram.unbanChatMember(
+    ctx.chat.id, target.id
+  );
+  return ctx.reply(
+    `✅ ${target.first_name} unbanned.`
+  );
+});
+
+bot.command('kick', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  await ctx.telegram.banChatMember(
+    ctx.chat.id, target.id
+  );
+  await ctx.telegram.unbanChatMember(
+    ctx.chat.id, target.id
+  );
+  return ctx.reply(
+    `👢 ${target.first_name} don chop kick.`
+  );
+});
+
+bot.command('mute', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  const mins = parseInt(
+    ctx.message.text.split(' ')[1]
+  ) || 10;
+  await ctx.telegram.restrictChatMember(
+    ctx.chat.id, target.id,
+    {
+      permissions: { can_send_messages: false },
+      until_date: Math.floor(Date.now() / 1000) +
+        mins * 60
+    }
+  );
+  return ctx.reply(
+    `🔇 ${target.first_name} muted for ${mins} mins.`
+  );
+});
+
+bot.command('unmute', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  await ctx.telegram.restrictChatMember(
+    ctx.chat.id, target.id,
+    {
+      permissions: {
+        can_send_messages: true,
+        can_send_photos: true,
+        can_send_videos: true,
+        can_send_documents: true,
+        can_send_audios: true,
+        can_send_voice_notes: true,
+        can_send_video_notes: true,
+        can_send_polls: true,
+        can_send_other_messages: true,
+        can_add_web_page_previews: true
+      }
+    }
+  );
+  return ctx.reply(
+    `🔊 ${target.first_name} unmuted.`
+  );
+});
+
+const warns = new Map();
+
+bot.command('warn', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  const key = `${ctx.chat.id}:${target.id}`;
+  const count = (warns.get(key) || 0) + 1;
+  if (count >= 3) {
+    warns.set(key, 0);
+    await ctx.telegram.restrictChatMember(
+      ctx.chat.id, target.id,
+      {
+        permissions: { can_send_messages: false },
+        until_date: Math.floor(Date.now() / 1000) +
+          60 * 60
+      }
+    );
+    return ctx.reply(
+      `⚠️ ${target.first_name} reach 3 warns!\n` +
+      `🔇 Muted for 1 hour.`
+    );
+  }
+  warns.set(key, count);
+  return ctx.reply(
+    `⚠️ ${target.first_name} warned (${count}/3)`
+  );
+});
+
+bot.command('unwarn', async (ctx) => {
+  const target = await modCheck(ctx);
+  if (!target) return;
+  const key = `${ctx.chat.id}:${target.id}`;
+  const count = Math.max(
+    0, (warns.get(key) || 0) - 1
+  );
+  warns.set(key, count);
+  return ctx.reply(
+    `✅ ${target.first_name} warns: ${count}/3`
+  );
+});
+
+bot.command('purge', async (ctx) => {
+  if (!(await isMod(ctx))) {
+    return ctx.reply('🚫 Admins only.');
+  }
+  let amount = parseInt(
+    ctx.message.text.split(' ')[1]
+  ) || 10;
+  amount = Math.min(amount, 100);
+  const start = ctx.message.message_id;
+  for (let i = 0; i <= amount; i++) {
+    try {
+      await ctx.telegram.deleteMessage(
+        ctx.chat.id, start - i
+      );
+    } catch (e) {}
+  }
+});
+
+bot.command('pin', async (ctx) => {
+  if (!(await isMod(ctx))) {
+    return ctx.reply('🚫 Admins only.');
+  }
+  const reply = ctx.message.reply_to_message;
+  if (!reply) {
+    return ctx.reply('Reply to message to pin.');
+  }
+  await ctx.telegram.pinChatMessage(
+    ctx.chat.id, reply.message_id
+  );
+  return ctx.reply('📌 Pinned.');
+});
+
+bot.command('unpin', async (ctx) => {
+  if (!(await isMod(ctx))) {
+    return ctx.reply('🚫 Admins only.');
+  }
+  await ctx.telegram.unpinChatMessage(ctx.chat.id);
+  return ctx.reply('📌 Unpinned.');
+});
