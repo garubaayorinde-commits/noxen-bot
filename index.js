@@ -585,3 +585,125 @@ async function endPvp(ctx, m, winner, loser) {
   await ctx.telegram.sendMessage(m.p1.id, text);
   await ctx.telegram.sendMessage(m.p2.id, text);
 }
+
+const classWeapons = {
+  Warrior: [
+    ['Wooden Sword', 0, 0],
+    ['Iron Long Sword', 8, 150],
+    ['Knight Blade', 16, 400],
+    ['Dragon Slayer', 28, 1000]
+  ],
+  Mage: [
+    ['Wooden Staff', 0, 0],
+    ['Crystal Staff', 8, 150],
+    ['Arcane Staff', 16, 400],
+    ['Dragon Staff', 28, 1000]
+  ],
+  Assassin: [
+    ['Rusty Dagger', 0, 0],
+    ['Shadow Dagger', 8, 150],
+    ['Venom Dagger', 16, 400],
+    ['Phantom Dagger', 28, 1000]
+  ],
+  Archer: [
+    ['Wooden Bow', 0, 0],
+    ['Hunter Bow', 8, 150],
+    ['Elven Bow', 16, 400],
+    ['Phoenix Bow', 28, 1000]
+  ]
+};
+
+const potionTiers = [
+  [1, 30, 30],
+  [2, 70, 60],
+  [3, 120, 110],
+  [4, 200, 180],
+  [5, 9999, 300]
+];
+
+bot.command('class', async (ctx) => {
+  const user = await getUser(ctx);
+  const skill = skills[user.className];
+  return ctx.reply(
+    `🛡️ YOUR CLASS\n\n` +
+    `👤 ${user.username}\n` +
+    `🎭 Class: ${user.className}\n` +
+    `⚔️ Weapon: ${user.weapon}\n` +
+    `💥 Attack: ${user.attack}\n` +
+    `❤️ HP: ${user.hp}/${user.maxHp}\n` +
+    `🔮 MP: ${user.mp}/${user.maxMp}\n` +
+    (skill
+      ? `✨ Skill: ${skill.name} (${skill.mp} MP)`
+      : '')
+  );
+});
+
+bot.command('store', async (ctx) => {
+  const user = await getUser(ctx);
+  const weapons = classWeapons[user.className];
+  if (!weapons) {
+    return ctx.reply('Use /start to choose a class first.');
+  }
+  let text =
+    `🛒 ${user.className.toUpperCase()} STORE\n` +
+    `🪙 Gold: ${user.gold}\n` +
+    `⚔️ Current: ${user.weapon}\n\nWEAPONS\n`;
+  const rows = [];
+  weapons.forEach((w, i) => {
+    if (i === 0) return;
+    text += `${w[0]} (+${w[1]} ATK) - ${w[2]} gold\n`;
+    rows.push([Markup.button.callback(
+      `⚔️ Buy ${w[0]}`, `buy_weapon_${i}`
+    )]);
+  });
+  text += `\nPOTIONS (heal instantly)\n`;
+  potionTiers.forEach(p => {
+    text += `Tier ${p[0]} Potion: ` +
+      `${p[1] === 9999 ? 'Full Heal' : '+' + p[1] + ' HP'}` +
+      ` - ${p[2]} gold\n`;
+    rows.push([Markup.button.callback(
+      `🧪 Tier ${p[0]} Potion`, `buy_potion_${p[0]}`
+    )]);
+  });
+  return ctx.reply(text, Markup.inlineKeyboard(rows));
+});
+
+bot.action(/buy_weapon_(\d)/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  const weapons = classWeapons[user.className];
+  const item = weapons[Number(ctx.match[1])];
+  const current = weapons.find(w => w[0] === user.weapon);
+  const currentBonus = current ? current[1] : 0;
+  if (item[1] <= currentBonus) {
+    return ctx.reply('You already have this weapon or a stronger one.');
+  }
+  if (user.gold < item[2]) {
+    return ctx.reply(`❌ You need ${item[2]} gold. You have ${user.gold}.`);
+  }
+  user.gold -= item[2];
+  user.attack += item[1] - currentBonus;
+  user.weapon = item[0];
+  await user.save();
+  return ctx.reply(
+    `✅ Bought ${item[0]}!\n💥 Attack is now ${user.attack}\n🪙 Gold left: ${user.gold}`
+  );
+});
+
+bot.action(/buy_potion_(\d)/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  const p = potionTiers[Number(ctx.match[1]) - 1];
+  if (user.hp >= user.maxHp) {
+    return ctx.reply('❤️ Your HP is already full.');
+  }
+  if (user.gold < p[2]) {
+    return ctx.reply(`❌ You need ${p[2]} gold. You have ${user.gold}.`);
+  }
+  user.gold -= p[2];
+  user.hp = Math.min(user.maxHp, user.hp + p[1]);
+  await user.save();
+  return ctx.reply(
+    `🧪 Tier ${p[0]} Potion used!\n❤️ HP: ${user.hp}/${user.maxHp}\n🪙 Gold left: ${user.gold}`
+  );
+});
