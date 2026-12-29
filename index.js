@@ -1172,3 +1172,87 @@ bot.command('penalty', async (ctx) => {
     `❤️ Boss HP: 300/300\n\n` +
     `👤 ${user.username}\n` +
     `❤️ HP: ${user.hp}/${user.maxHp}\n`
+ +
+    `🔮 MP: ${user.mp}/${user.maxMp}`,
+    penaltyKeyboard()
+  );
+});
+
+async function penaltyMove(ctx, useSkill) {
+  await ctx.answerCbQuery();
+  const f = penaltyFights.get(ctx.from.id);
+  if (!f) return ctx.reply('No Penalty Zone fight.');
+  const user = await getUser(ctx);
+  const e = getExtra(ctx.from.id);
+  let dmg = user.attack +
+    Math.floor(Math.random() * 10);
+  let move = '⚔️ Attack';
+  if (useSkill) {
+    const skill = skills[user.className];
+    if (f.mp < skill.mp) {
+      return ctx.reply(
+        `🔮 Not enough MP! Need ${skill.mp}.`
+      );
+    }
+    f.mp -= skill.mp;
+    dmg = Math.floor(user.attack * skill.mult) +
+      Math.floor(Math.random() * 10);
+    move = `✨ ${skill.name}`;
+  }
+  f.bossHp -= dmg;
+  if (f.bossHp <= 0) {
+    penaltyFights.delete(ctx.from.id);
+    penaltyOwed.set(ctx.from.id, false);
+    user.hp = Math.max(1, f.hp);
+    user.mp = f.mp;
+    user.gold += 50;
+    await user.save();
+    return ctx.reply(
+      `🏆 PENALTY ZONE CLEARED!\n` +
+      `${move} dealt ${dmg} damage!\n` +
+      `👹 Giant Desert Centipede defeated!\n` +
+      `🪙 +50 Gold\n\n` +
+      `Daily Quest is now open. Use /dailyquest`
+    );
+  }
+  const dodgeChance = Math.min(30, e.agility * 2);
+  let bossText = '';
+  if (Math.random() * 100 < dodgeChance) {
+    bossText = `⚡ You dodged the boss attack!`;
+  } else {
+    const bossDmg = 18 +
+      Math.floor(Math.random() * 12);
+    f.hp -= bossDmg;
+    bossText = `👹 Boss dealt ${bossDmg} damage!`;
+  }
+  if (f.hp <= 0) {
+    penaltyFights.delete(ctx.from.id);
+    user.hp = 1;
+    user.mp = f.mp;
+    await user.save();
+    return ctx.reply(
+      `💀 You were defeated in the Penalty Zone!\n` +
+      `❤️ HP left: 1\n` +
+      `Heal up and use /penalty to try again.`
+    );
+  }
+  return ctx.reply(
+    `${move} dealt ${dmg} damage!\n${bossText}\n\n` +
+    `👹 Boss HP: ${f.bossHp}/${f.bossMaxHp}\n` +
+    `❤️ Your HP: ${f.hp}/${user.maxHp}\n` +
+    `🔮 MP: ${f.mp}/${user.maxMp}`,
+    penaltyKeyboard()
+  );
+}
+
+bot.action('penalty_attack',
+  ctx => penaltyMove(ctx, false));
+bot.action('penalty_skill',
+  ctx => penaltyMove(ctx, true));
+bot.action('penalty_run', async (ctx) => {
+  await ctx.answerCbQuery();
+  penaltyFights.delete(ctx.from.id);
+  return ctx.reply(
+    '🏃 You escaped... but penalty still dey. Use /penalty when ready.'
+  );
+});
