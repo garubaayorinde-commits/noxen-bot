@@ -2175,3 +2175,88 @@ const oldEdit2 = Tg2.prototype.editMessageText;
 Tg2.prototype.editMessageText = function (a, b, c, text, ...r) { return oldEdit2.call(this, a, b, c, englishFix(text), ...r); };
 const oldAnswer2 = Tg2.prototype.answerCbQuery;
 Tg2.prototype.answerCbQuery = function (id, text, ...r) { return oldAnswer2.call(this, id, englishFix(text), ...r); };
+// Battle v2 - /hunt
+const huntFights = new Map();
+const huntEnemies = [
+  ['Slime', 50, 8, 40, 20], ['Goblin', 80, 12, 70, 35],
+  ['Dark Wolf', 100, 18, 130, 65], ['Orc', 120, 16, 110, 55],
+  ['Skeleton Knight', 160, 22, 180, 90], ['Thunder Ram', 220, 28, 260, 130]
+];
+const bar7 = (hp, max) => { const f = Math.max(0, Math.min(7, Math.round(hp / max * 7))); return '▰'.repeat(f) + '▱'.repeat(7 - f); };
+function huntKeyboard(user) {
+  const skill = skills[user.className];
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('⚔️ Attack', 'hunt_attack'), Markup.button.callback(`✨ ${skill.name}`, 'hunt_skill')],
+    [Markup.button.callback('🛡️ Defend', 'hunt_defend'), Markup.button.callback('🧪 Potion', 'hunt_potion')],
+    [Markup.button.callback('🏃 Run', 'hunt_run')]
+  ]);
+}
+function huntText(user, f, log) {
+  return `⚔️ *BATTLE · ${f.turn}*\n${log.join('\n')}\n` +
+    (f.heavyNext ? `\n⚠️ *CLEAVE* · defend now to blunt the heavy strike; exposure amplifies it.\n` : '') +
+    `\n❤️ *${user.username}*\n${bar7(f.hp, user.maxHp)} ${f.hp}/${user.maxHp} HP · ${f.mp} MP\n` +
+    `💙 *${f.name}*\n${bar7(f.enemyHp, f.enemyMaxHp)} ${f.enemyHp}/${f.enemyMaxHp} HP`;
+}
+bot.command('hunt', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.className === 'None') return ctx.reply('Use /start to choose a class first.');
+  if (user.hp <= 0) return ctx.reply('You have fainted 😵 Use /heal');
+  const pool = huntEnemies.slice(0, Math.min(huntEnemies.length, 2 + Math.floor(user.level / 3)));
+  const e = pool[Math.floor(Math.random() * pool.length)];
+  const scale = 1 + (user.level - 1) * 0.15;
+  const f = { name: e[0], enemyMaxHp: Math.floor(e[1] * scale), enemyHp: Math.floor(e[1] * scale), atk: Math.floor(e[2] * scale), gold: Math.floor(e[3] * scale), xp: Math.floor(e[4] * scale), hp: user.hp, mp: user.mp, turn: 1, heavyNext: false };
+  huntFights.set(ctx.from.id, f);
+  return ctx.reply(huntText(user, f, [`👹 A wild *${f.name}* appeared!`]), { parse_mode: 'Markdown', ...huntKeyboard(user) });
+});
+async function huntMove(ctx, action) {
+  const f = huntFights.get(ctx.from.id);
+  if (!f) { await ctx.answerCbQuery(); return ctx.reply('No battle. Use /hunt'); }
+  const user = await getUser(ctx);
+  const e = getExtra(ctx.from.id);
+  const log = [];
+  let defending = false;
+  if (action === 'run') {
+    huntFights.delete(ctx.from.id);
+    user.hp = Math.max(1, f.hp); user.mp = f.mp; await user.save();
+    await ctx.answerCbQuery();
+    return ctx.editMessageText('🏃 You ran away safely.').catch(() => ctx.reply('🏃 You ran away safely.'));
+  }
+  if (action === 'defend') {
+    defending = true;
+    f.mp = Math.min(user.maxMp, f.mp + 10);
+    log.push(`🛡️ *${user.username}* braces for impact. _+10 MP_`);
+  } else if (action === 'potion') {
+    if (user.potions <= 0) return ctx.answerCbQuery('No potions left!', { show_alert: true });
+    user.potions -= 1;
+    f.hp = Math.min(user.maxHp, f.hp + 50);
+    f.mp = Math.min(user.maxMp, f.mp + 30);
+    log.push(`🧪 *${user.username}* used a potion. _+50 HP, +30 MP_`);
+  } else {
+    let mult = 1, move = '⚔️';
+    if (action === 'skill') {
+      const skill = skills[user.className];
+      if (f.mp < skill.mp) return ctx.answerCbQuery(`Not enough MP! Need ${skill.mp}.`, { show_alert: true });
+      f.mp -= skill.mp; mult = skill.mult; move = `✨ ${skill.name}`;
+    }
+    let dmg = Math.floor(user.attack * mult) + Math.floor(Math.random() * 8);
+    if (Math.random() < 0.15) { dmg = Math.floor(dmg * 1.7); log.push(`💥 Critical. *${user.username}* lands the one that counts. *${dmg}*.`); }
+    else log.push(`${move} *${user.username}* strikes *${f.name}*. *${dmg}*.`);
+    f.enemyHp -= dmg;
+  }
+  await ctx.answerCbQuery();
+  if (f.enemyHp <= 0) {
+    huntFights.delete(ctx.from.id);
+    user.hp = Math.max(1, f.hp); user.mp = f.mp;
+    user.gold += f.gold; user.xp += f.xp;
+    let extra = '';
+    while (user.xp >= 100) { user.xp -= 100; user.level += 1; user.maxHp += 10; user.hp = user.maxHp; user.attack += 2; extra += `\n⭐ Level up! Level ${user.level}`; }
+    if (Math.random() < 0.6) {
+      const drops = ['Slime Gel', 'Wolf Fang', 'Bone Shard', 'Iron Ore', 'Shadow Essence'];
+      const drop = drops[Math.floor(Math.random() * drops.length)];
+      if (!user.inventory) user.inventory = new Map();
+      user.inventory.set(drop, (user.inventory.get(drop) || 0) + 1);
+      user.markModified('inventory');
+      extra += `\n🎁 Drop: ${drop} x1`;
+    }
+    await user.save();
+    const text = `${log.join('\n')}\n\n🏆 You
