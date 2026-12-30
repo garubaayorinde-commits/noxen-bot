@@ -2259,4 +2259,34 @@ async function huntMove(ctx, action) {
       extra += `\n🎁 Drop: ${drop} x1`;
     }
     await user.save();
-    const text = `${log.join('\n')}\n\n🏆 You
+    const text = `${log.join('\n')}\n\n🏆 You defeated *${f.name}*!\n🪙 +${f.gold} gold\n✨ +${f.xp} XP${extra}`;
+    return ctx.editMessageText(text, { parse_mode: 'Markdown' }).catch(() => ctx.reply(text, { parse_mode: 'Markdown' }));
+  }
+  const heavy = f.heavyNext;
+  f.heavyNext = false;
+  if (Math.random() * 100 < Math.min(30, (e.agility || 0) * 2)) {
+    log.push(`⚡ *${user.username}* dodges the strike!`);
+  } else {
+    let dmg = f.atk + Math.floor(Math.random() * 6);
+    if (heavy) dmg = Math.floor(dmg * 1.8);
+    if (defending) { const blocked = dmg - Math.floor(dmg * 0.3); dmg = Math.floor(dmg * 0.3); log.push(`🛡️ Shield absorbed *${blocked}* damage!`); }
+    f.hp -= dmg;
+    log.push(heavy ? `🩸 *${f.name}* unleashes CLEAVE. *${dmg}*.` : `🩸 *${f.name}* strikes back. *${dmg}*.`);
+  }
+  if (f.hp <= 0) {
+    huntFights.delete(ctx.from.id);
+    user.hp = 0; user.mp = f.mp; await user.save();
+    const text = `${log.join('\n')}\n\n😵 You fainted! Use /heal`;
+    return ctx.editMessageText(text, { parse_mode: 'Markdown' }).catch(() => ctx.reply(text, { parse_mode: 'Markdown' }));
+  }
+  f.turn += 1;
+  if (f.turn % 3 === 0) f.heavyNext = true;
+  await user.save();
+  const text = huntText(user, f, log);
+  return ctx.editMessageText(text, { parse_mode: 'Markdown', ...huntKeyboard(user) }).catch(() => ctx.reply(text, { parse_mode: 'Markdown', ...huntKeyboard(user) }));
+}
+bot.action('hunt_attack', ctx => huntMove(ctx, 'attack'));
+bot.action('hunt_skill', ctx => huntMove(ctx, 'skill'));
+bot.action('hunt_defend', ctx => huntMove(ctx, 'defend'));
+bot.action('hunt_potion', ctx => huntMove(ctx, 'potion'));
+bot.action('hunt_run', ctx => huntMove(ctx, 'run'));
