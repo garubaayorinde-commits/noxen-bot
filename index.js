@@ -2294,3 +2294,29 @@ bot.action('hunt_run', ctx => huntMove(ctx, 'run'));
 bot.catch((err, ctx) => {
   console.error('Bot error:', err.message);
 });
+// Inventory v2 - /bag
+const itemStars = {
+  'Slime Gel': 1, 'Bone Shard': 1, 'Wolf Fang': 2, 'Iron Ore': 2, 'Shadow Essence': 4,
+  'Health Potion': 1, 'Hi-Health Potion': 2, 'Mega Health Potion': 3,
+  'Mana Potion': 1, 'Hi-Mana Potion': 2, 'Mega Mana Potion': 3,
+  'Phoenix Down': 4, 'White Jade Tea': 2, 'Elixir': 4
+};
+const materialNames = ['Slime Gel', 'Bone Shard', 'Wolf Fang', 'Iron Ore', 'Shadow Essence'];
+bot.command(['bag', 'inv2'], async (ctx) => {
+  const user = await getUser(ctx);
+  const items = user.inventory ? [...user.inventory.entries()].filter(([, n]) => n > 0) : [];
+  const materials = items.filter(([name]) => materialNames.includes(name));
+  const consumables = items.filter(([name]) => !materialNames.includes(name));
+  const total = items.reduce((sum, [, n]) => sum + n, 0) + user.potions + 2;
+  const filled = Math.max(0, Math.min(10, Math.round(total / 30 * 10)));
+  const bar = '▰'.repeat(filled) + '▱'.repeat(10 - filled);
+  const line = ([name, n]) => `${'★'.repeat(itemStars[name] || 1)}${'☆'.repeat(5 - (itemStars[name] || 1))}  *${name}*${n > 1 ? `  ×${n}` : ''}`;
+  let text = `🎒 *YOUR INVENTORY*\n┈┈┈┈┈┈┈┈┈┈\n${bar}  ${total}/30\n\n`;
+  text += `*⚔️ Weapons*\n★☆☆☆☆  *${user.weapon}* _(equipped)_\n\n`;
+  text += `*🛡️ Armor*\n★☆☆☆☆  *${user.armor || 'Cloth Armor'}* _(equipped)_\n\n`;
+  text += `*🧵 Materials*\n${materials.length ? materials.map(line).join('\n') : '_No materials yet. Use /hunt._'}\n\n`;
+  text += `*🧪 Consumables*\n★☆☆☆☆  *Potion*  ×${user.potions}`;
+  if (consumables.length) text += '\n' + consumables.map(line).join('\n');
+  text += `\n\n┈┈┈┈┈┈┈┈┈┈\n🪙 Gold: *${user.gold}*\n\n✨ *QUICK ACTIONS*\n  ▸ */potions* : buy potions\n  ▸ */use <item>* : use a potion\n  ▸ */sell* : sell materials\n  ▸ */store* : buy weapons`;
+  return ctx.reply(text, { parse_mode: 'Markdown' });
+});
