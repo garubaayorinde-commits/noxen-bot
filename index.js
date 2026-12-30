@@ -2320,3 +2320,77 @@ bot.command(['bag', 'inv2'], async (ctx) => {
   text += `\n\n┈┈┈┈┈┈┈┈┈┈\n🪙 Gold: *${user.gold}*\n\n✨ *QUICK ACTIONS*\n  ▸ */potions* : buy potions\n  ▸ */use <item>* : use a potion\n  ▸ */sell* : sell materials\n  ▸ */store* : buy weapons`;
   return ctx.reply(text, { parse_mode: 'Markdown' });
 });
+// Dungeons v1
+const dungeons = [
+  { id: 'emberfall_hollow', icon: '🎓', name: 'Emberfall Hollow', rank: 'E-Rank Training Site', req: 1, floors: 5, hp: 60, atk: 8, gold: 120, xp: 60, boss: 'Ember Golem' },
+  { id: 'whispering_crypt', icon: '🔓', name: 'Whispering Crypt', rank: 'D-Rank Nest', req: 3, floors: 5, hp: 110, atk: 13, gold: 220, xp: 110, boss: 'Crypt Warden' },
+  { id: 'sunken_bell_temple', icon: '🔓', name: 'Sunken Bell Temple', rank: 'D-Rank Temple', req: 6, floors: 5, hp: 170, atk: 18, gold: 340, xp: 170, boss: 'Drowned Priest' },
+  { id: 'thornveil_labyrinth', icon: '🔓', name: 'Thornveil Labyrinth', rank: 'C-Rank Labyrinth', req: 10, floors: 5, hp: 260, atk: 24, gold: 520, xp: 260, boss: 'Thornveil Minotaur' },
+  { id: 'obsidian_bastion', icon: '🔒', name: 'Obsidian Bastion', rank: 'B-Rank Garrison', req: 15, floors: 5, hp: 400, atk: 32, gold: 800, xp: 400, boss: 'Obsidian Centurion' },
+  { id: 'tempest_spire', icon: '🔓', name: 'Tempest Spire', rank: 'A-Rank Storm Front', req: 20, floors: 5, hp: 600, atk: 42, gold: 1200, xp: 600, boss: 'Storm Herald' },
+  { id: 'starless_abyss', icon: '🔒', name: 'Starless Abyss', rank: 'S-Rank Depths', req: 30, floors: 5, hp: 900, atk: 55, gold: 2000, xp: 1000, boss: 'Abyss Monarch' },
+  { id: 'endless_depths', icon: '♾️', name: 'Endless Depths', rank: 'Endless Dungeon', req: 1, floors: 999, hp: 70, atk: 9, gold: 80, xp: 40, boss: 'Depth Guardian' }
+];
+const dungeonFights = new Map();
+const dungeonMonsters = ['Goblin', 'Dire Wolf', 'Skeleton', 'Orc', 'Giant Spider', 'Troll', 'Dark Knight'];
+function dungeonListText(user) {
+  let text = `🏰 *DUNGEONS*\n👤 ${user.username} · Lv.${user.level}\n\nUse */enter <id>* or tap a dungeon.\n\n`;
+  dungeons.forEach(d => {
+    const locked = user.level < d.req;
+    text += `${locked ? '🔒' : d.icon} *${d.id}*  ${d.name} · ${d.rank}  (lv ${d.req}+)${locked ? ` _(requires Lv.${d.req})_` : ''} · Floor ${d.floors === 999 ? '∞' : d.floors}\n`;
+  });
+  return text;
+}
+bot.command(['dungeons', 'dungeon'], async (ctx) => {
+  const user = await getUser(ctx);
+  const rows = dungeons.filter(d => user.level >= d.req).map(d => [Markup.button.callback(`${d.icon} ${d.name} (Lv.${d.req}+)`, 'denter_' + d.id)]);
+  return ctx.reply(dungeonListText(user), { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
+});
+function spawnDungeon(f) {
+  const d = f.dungeon;
+  f.boss = d.floors !== 999 && f.floor >= d.floors;
+  f.monster = f.boss ? d.boss : dungeonMonsters[Math.floor(Math.random() * dungeonMonsters.length)];
+  const scale = 1 + (f.floor - 1) * 0.25;
+  f.enemyMaxHp = Math.floor(d.hp * scale * (f.boss ? 1.8 : 1));
+  f.enemyHp = f.enemyMaxHp;
+  f.atk = Math.floor(d.atk * scale * (f.boss ? 1.3 : 1));
+}
+function dungeonText(user, f, log) {
+  const d = f.dungeon;
+  return `🏰 *${d.name}* · ${d.rank}\n${f.boss ? '👑 *BOSS FLOOR*' : `🏯 Floor ${f.floor}/${d.floors === 999 ? '∞' : d.floors}`}\n\n${log.join('\n')}\n` +
+    (f.heavyNext ? `\n⚠️ *CLEAVE* · defend now to blunt the heavy strike.\n` : '') +
+    `\n❤️ *${user.username}*\n${bar7(f.hp, user.maxHp)} ${f.hp}/${user.maxHp} HP · ${f.mp} MP\n💙 *${f.monster}*\n${bar7(f.enemyHp, f.enemyMaxHp)} ${f.enemyHp}/${f.enemyMaxHp} HP`;
+}
+function dungeonKeyboard(user) {
+  const skill = skills[user.className];
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('⚔️ Attack', 'dg_attack'), Markup.button.callback(`✨ ${skill.name}`, 'dg_skill')],
+    [Markup.button.callback('🛡️ Defend', 'dg_defend'), Markup.button.callback('🧪 Potion', 'dg_potion')],
+    [Markup.button.callback('🏃 Escape', 'dg_run')]
+  ]);
+}
+async function enterDungeon(ctx, id) {
+  const user = await getUser(ctx);
+  const d = dungeons.find(x => x.id === id);
+  if (!d) return ctx.reply('❌ Unknown dungeon. Use /dungeons');
+  if (user.className === 'None') return ctx.reply('Use /start to choose a class first.');
+  if (user.level < d.req) return ctx.reply(`🔒 ${d.name} requires Lv.${d.req}. You are Lv.${user.level}.`);
+  if (user.hp <= 0) return ctx.reply('You have fainted 😵 Use /heal');
+  const f = { dungeon: d, floor: 1, turn: 1, hp: user.hp, mp: user.mp, heavyNext: false };
+  spawnDungeon(f);
+  dungeonFights.set(ctx.from.id, f);
+  const text = dungeonText(user, f, [`🚪 You entered *${d.name}*.`, `👹 A *${f.monster}* appeared!`]);
+  if (ctx.callbackQuery) return ctx.editMessageText(text, { parse_mode: 'Markdown', ...dungeonKeyboard(user) }).catch(() => ctx.reply(text, { parse_mode: 'Markdown', ...dungeonKeyboard(user) }));
+  return ctx.reply(text, { parse_mode: 'Markdown', ...dungeonKeyboard(user) });
+}
+bot.command('enter', async (ctx) => {
+  const id = ctx.message.text.split(' ')[1];
+  if (!id) return ctx.reply('❌ You are not in a dungeon.\nUse /enter <id> to enter one.\n\nSee list: /dungeons');
+  return enterDungeon(ctx, id.toLowerCase());
+});
+bot.action(/^denter_(.+)$/, async (ctx) => { await ctx.answerCbQuery(); return enterDungeon(ctx, ctx.match[1]); });
+async function dungeonMove(ctx, action) {
+  const f = dungeonFights.get(ctx.from.id);
+  if (!f) { await ctx.answerCbQuery(); return ctx.reply('❌ You are not in a dungeon.\nUse /dungeons'); }
+  const user = await getUser(ctx);
+  const e =
