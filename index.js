@@ -77,8 +77,9 @@ async function getUser(ctx) {
 }
 
 function profileText(u) {
-  const skill = skills[u.className];
-  return `⚔️ NOXEN PROFILE\n\n👤 ${u.username}\n🛡️ Class: ${u.className}\n⭐ Level: ${u.level}\n✨ XP: ${u.xp}/100\n❤️ HP: ${u.hp}/${u.maxHp}\n🔮 MP: ${u.mp}/${u.maxMp}\n⚔️ Attack: ${u.attack}\n✨ Skill: ${skill ? `${skill.name} (${skill.mp} MP)` : 'None'}\n🪙 Gold: ${u.gold}\n🧪 Potions: ${u.potions}\n🗡️ Weapon: ${u.weapon}\n🔥 Daily Streak: ${u.dailyStreak || 0}`;
+    const hpFilled = Math.max(0, Math.min(10, Math.round((u.hp / u.maxHp) * 10)));
+  const hpBar = '█'.repeat(hpFilled) + '░'.repeat(10 - hpFilled);const skill = skills[u.className];
+   return `👤 *${u.username}*\n⚔️ *${u.className}*\n\n⚪ *Hunter*\n🏅 Level: *${u.level}/100* · ✨ XP: *${u.xp}/100*\n❤️ HP: [${hpBar}] ${u.hp}/${u.maxHp}\n🔮 MP: *${u.mp}/${u.maxMp}*\n⚔️ Attack: *${u.attack}*\n\n📊 *Stats*\n  ✨ Skill: ${skill ? `${skill.name} (${skill.mp} MP)` : 'None'}\n  🔥 Daily Streak: *${u.dailyStreak || 0}*\n\n💰 *Wallet*\n  🪙 Gold: *${u.gold}*\n  🧪 Potions: *${u.potions}*\n\n🗡️ *Equipped*\n  ⚔️ Weapon: ${u.weapon}\n  🛡️ Armor: ${u.armor || 'Cloth Armor'}\n\n_Type /inventory to continue._`;
 }
 
 function battleKeyboard(user) {
