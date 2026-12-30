@@ -283,7 +283,14 @@ async function enemyTurn(ctx, user, text) {
       levelText =
         `\n⭐ Level up! Level ${user.level}`;
     }
-    user.enemyHp = 0;
+    if (Math.random() < 0.6) {
+  const drops = ['Slime Gel','Wolf Fang','Bone Shard','Iron Ore','Shadow Essence'];
+  const drop = drops[Math.floor(Math.random() * drops.length)];
+  if (!user.inventory) user.inventory = new Map();
+  user.inventory.set(drop, (user.inventory.get(drop) || 0) + 1);
+  user.markModified('inventory');
+  levelText += `\n🎁 Drop: ${drop} x1`;
+}user.enemyHp = 0;
     user.enemyName = '';
     await user.save();
     return ctx.reply(
