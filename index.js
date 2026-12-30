@@ -1987,3 +1987,74 @@ bot.command('sell', async (ctx) => {
   await user.save();
   ctx.reply(`💰 Sold ${item} x${qty} for ${prices[item] * qty} gold.\nGold: ${user.gold}`);
 });
+// Town System
+function townKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('🏨 Inn', 'town_inn'), Markup.button.callback('🏥 Hospital', 'town_hospital')],
+    [Markup.button.callback('⚔️ Guild', 'town_guild'), Markup.button.callback('🛒 Shop', 'town_shop')],
+    [Markup.button.callback('🔨 Blacksmith', 'town_smith'), Markup.button.callback('🍺 Tavern', 'town_tavern')],
+    [Markup.button.callback('🏋️ Training', 'town_training'), Markup.button.callback('⛪ Temple', 'town_temple')],
+    [Markup.button.callback('🚪 Leave Town', 'town_leave')]
+  ]);
+}
+function townText(u) {
+  return `🏰 *Aurelia Town*\n\nWelcome, *${u.username}*. Where you wan go?\n\n❤️ HP: *${u.hp}/${u.maxHp}* · 🔮 MP: *${u.mp}/${u.maxMp}*\n🪙 Gold: *${u.gold}*`;
+}
+function backKeyboard() {
+  return Markup.inlineKeyboard([[Markup.button.callback('⬅️ Back to Town', 'town_home')]]);
+}
+bot.command(['town', 'travel'], async (ctx) => {
+  const user = await getUser(ctx);
+  return ctx.reply(townText(user), { parse_mode: 'Markdown', ...townKeyboard() });
+});
+bot.action('town_home', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(townText(user), { parse_mode: 'Markdown', ...townKeyboard() });
+});
+bot.action('town_inn', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(`🏨 *Inn*\n\nRest restore HP and MP full.\nCost: *20 Gold*\nYour gold: *${user.gold}*`, { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('🛏️ Rest (20 Gold)', 'inn_rest')], [Markup.button.callback('⬅️ Back to Town', 'town_home')]]) });
+});
+bot.action('inn_rest', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.hp >= user.maxHp && user.mp >= user.maxMp) return ctx.answerCbQuery('You don full already!', { show_alert: true });
+  if (user.gold < 20) return ctx.answerCbQuery('Gold no reach!', { show_alert: true });
+  user.gold -= 20; user.hp = user.maxHp; user.mp = user.maxMp;
+  await user.save();
+  await ctx.answerCbQuery('You don rest well!');
+  return ctx.editMessageText(`🛏️ *You rest for Inn.*\n\n❤️ HP: *${user.hp}/${user.maxHp}*\n🔮 MP: *${user.mp}/${user.maxMp}*\n🪙 Gold: *${user.gold}*`, { parse_mode: 'Markdown', ...backKeyboard() });
+});
+bot.action('town_hospital', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(`🏥 *Hospital*\n\nDoctors go heal you full.\nCost: *50 Gold*\n❤️ HP: *${user.hp}/${user.maxHp}* · 🪙 Gold: *${user.gold}*`, { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('💉 Heal Me (50 Gold)', 'hospital_heal')], [Markup.button.callback('⬅️ Back to Town', 'town_home')]]) });
+});
+bot.action('hospital_heal', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.hp >= user.maxHp) return ctx.answerCbQuery('HP don full already!', { show_alert: true });
+  if (user.gold < 50) return ctx.answerCbQuery('Gold no reach! Try Inn.', { show_alert: true });
+  user.gold -= 50; user.hp = user.maxHp;
+  await user.save();
+  await ctx.answerCbQuery('Healed!');
+  return ctx.editMessageText(`💉 *Hospital don heal you.*\n\n❤️ HP: *${user.hp}/${user.maxHp}*\n🪙 Gold: *${user.gold}*`, { parse_mode: 'Markdown', ...backKeyboard() });
+});
+bot.action('town_tavern', async (ctx) => {
+  await ctx.answerCbQuery();
+  const rumors = ['🍺 Old hunter say Dark Wolf dey fear fire skill.', '🍺 Bartender whisper say /dailyquest dey pay well today.', '🍺 Drunk mage say Gate monsters drop better gold.', '🍺 Hooded stranger say make you no enter battle with low HP.', '🍺 Merchant say Shadow Essence dey sell for 100 gold.'];
+  const rumor = rumors[Math.floor(Math.random() * rumors.length)];
+  return ctx.editMessageText(`🍺 *Tavern*\n\n${rumor}`, { parse_mode: 'Markdown', ...Markup.inlineKeyboard([[Markup.button.callback('👂 Hear Another Rumor', 'town_tavern')], [Markup.button.callback('⬅️ Back to Town', 'town_home')]]) });
+});
+bot.action(/^town_(guild|shop|smith|training|temple|leave)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const info = {
+    guild: '⚔️ *Guild*\n\nToday quest: /dailyquest\nClaim reward: /daily\nPenalty Zone: /penalty',
+    shop: '🛒 *Shop*\n\nOpen shop: /shop\nWeapon store: /store\nSell items: /sell',
+    smith: '🔨 *Blacksmith*\n\nBuy class weapons: /store',
+    training: '🏋️ *Training Ground*\n\nTrain here: /system',
+    temple: '⛪ *Temple*\n\nUse potion heal: /heal',
+    leave: '🚪 *Outside Town*\n\nFight monsters: /battle\nEnter Gate: /gate\nPvP: /pvp'
+  };
+  return ctx.editMessageText(info[ctx.match[1]], { parse_mode: 'Markdown', ...backKeyboard() });
+});
