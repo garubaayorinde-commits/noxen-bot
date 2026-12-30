@@ -98,7 +98,7 @@ bot.start(async (ctx) => {
       [Markup.button.callback('🏹 Archer', 'class_Archer'), Markup.button.callback('🥷 Assassin', 'class_Assassin')]
     ]));
   }
-  return ctx.reply(profileText(user));
+  return ctx.reply(profileText(user), { parse_mode: 'Markdown' });
 });
 
 bot.command(['inventory', 'inv'], async (ctx) => {
@@ -114,12 +114,12 @@ bot.command('profile', async (ctx) => {
     const photos = await ctx.telegram.getUserProfilePhotos(ctx.from.id, 0, 1);
     if (photos.total_count > 0) {
       const fileId = photos.photos[0].at(-1).file_id;
-      return ctx.replyWithPhoto(fileId, { caption: text });
+      return ctx.replyWithPhoto(fileId, { caption: text , parse_mode: 'Markdown'});
     }
   } catch (err) {
     console.log('PFP error:', err.message);
   }
-  return ctx.reply(text);
+  return ctx.reply(text, { parse_mode: 'Markdown' });
 });
 
 bot.command('top', async (ctx) => {
