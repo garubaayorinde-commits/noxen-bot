@@ -2058,3 +2058,87 @@ bot.action(/^town_(guild|shop|smith|training|temple|leave)$/, async (ctx) => {
   };
   return ctx.editMessageText(info[ctx.match[1]], { parse_mode: 'Markdown', ...backKeyboard() });
 });
+// Potions Shop
+const potionShop = {
+  healing: { title: '❤️ Healing', items: [
+    ['Health Potion', 1, '+50 HP', 20, { hp: 50 }],
+    ['Hi-Health Potion', 2, '+150 HP', 75, { hp: 150 }],
+    ['Mega Health Potion', 3, '+400 HP', 240, { hp: 400 }]
+  ]},
+  mana: { title: '💙 Mana Restore', items: [
+    ['Mana Potion', 1, '+50 MP', 20, { mp: 50 }],
+    ['Hi-Mana Potion', 2, '+150 MP', 75, { mp: 150 }],
+    ['Mega Mana Potion', 3, '+400 MP', 240, { mp: 400 }]
+  ]},
+  elixirs: { title: '✨ Elixirs & Revival', items: [
+    ['Phoenix Down', 4, 'full HP', 400, { fullHp: true }],
+    ['White Jade Tea', 2, '+650 HP, +220 MP', 900, { hp: 650, mp: 220 }],
+    ['Elixir', 4, 'full HP, full MP', 1100, { fullHp: true, fullMp: true }]
+  ]}
+};
+const allPotions = Object.values(potionShop).flatMap(c => c.items);
+const stars = n => '★'.repeat(n) + '☆'.repeat(5 - n);
+
+function potionsHome(u) {
+  let text = '┏━━━━━━━━━━━━━━┓\n┃  🧪 *POTIONS SHOP* 🧪\n┗━━━━━━━━━━━━━━┛\n\n🪙 Gold: *' + u.gold + '*\n';
+  for (const [key, cat] of Object.entries(potionShop)) {
+    text += `\n${cat.title}\n`;
+    cat.items.forEach(i => text += `   ${stars(i[1])} *${i[0]}* · _${i[2]}_ · 🪙${i[3]}\n`);
+  }
+  text += '\n🔎 _Tap category to buy_';
+  return text;
+}
+function potionsKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('❤️ Healing', 'pshop_healing'), Markup.button.callback('💙 Mana', 'pshop_mana')],
+    [Markup.button.callback('✨ Elixirs', 'pshop_elixirs')]
+  ]);
+}
+bot.command(['potions', 'potionsshop'], async (ctx) => {
+  const user = await getUser(ctx);
+  return ctx.reply(potionsHome(user), { parse_mode: 'Markdown', ...potionsKeyboard() });
+});
+bot.action(/^pshop_(healing|mana|elixirs)$/, async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  const cat = potionShop[ctx.match[1]];
+  let text = `🧪 *POTIONS SHOP*\n\n${cat.title}\n🪙 Gold: *${user.gold}*\n\n`;
+  const rows = cat.items.map(i => {
+    text += `${stars(i[1])} *${i[0]}* · _${i[2]}_ · 🪙${i[3]}\n`;
+    return [Markup.button.callback(`🛒 Buy ${i[0]} · 🪙${i[3]}`, 'pbuy_' + allPotions.indexOf(i))];
+  });
+  rows.push([Markup.button.callback('⬅️ All Potions', 'pshop_home')]);
+  return ctx.editMessageText(text, { parse_mode: 'Markdown', ...Markup.inlineKeyboard(rows) });
+});
+bot.action('pshop_home', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(potionsHome(user), { parse_mode: 'Markdown', ...potionsKeyboard() });
+});
+bot.action(/^pbuy_(\d+)$/, async (ctx) => {
+  const user = await getUser(ctx);
+  const item = allPotions[Number(ctx.match[1])];
+  if (user.gold < item[3]) return ctx.answerCbQuery('Gold no reach!', { show_alert: true });
+  user.gold -= item[3];
+  if (!user.inventory) user.inventory = new Map();
+  user.inventory.set(item[0], (user.inventory.get(item[0]) || 0) + 1);
+  user.markModified('inventory');
+  await user.save();
+  await ctx.answerCbQuery('Bought ' + item[0] + '!');
+  return ctx.reply(`🛒 Bought *${item[0]}* x1\n🪙 Gold left: *${user.gold}*\n\nUse am: \`/use ${item[0]}\``, { parse_mode: 'Markdown' });
+});
+bot.command('use', async (ctx) => {
+  const user = await getUser(ctx);
+  const name = ctx.message.text.split(' ').slice(1).join(' ').toLowerCase();
+  const item = allPotions.find(i => i[0].toLowerCase() === name);
+  if (!item) return ctx.reply('Use: /use Health Potion');
+  const have = user.inventory?.get(item[0]) || 0;
+  if (have < 1) return ctx.reply(`You no get ${item[0]}. Buy for /potions`);
+  if (have === 1) user.inventory.delete(item[0]); else user.inventory.set(item[0], have - 1);
+  user.markModified('inventory');
+  const e = item[4];
+  user.hp = e.fullHp ? user.maxHp : Math.min(user.maxHp, user.hp + (e.hp || 0));
+  user.mp = e.fullMp ? user.maxMp : Math.min(user.maxMp, user.mp + (e.mp || 0));
+  await user.save();
+  return ctx.reply(`🧪 Used *${item[0]}* (${item[2]})\n❤️ HP: *${user.hp}/${user.maxHp}*\n🔮 MP: *${user.mp}/${user.maxMp}*`, { parse_mode: 'Markdown' });
+});
