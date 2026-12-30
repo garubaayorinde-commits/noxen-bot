@@ -31,7 +31,7 @@ const userSchema = new mongoose.Schema({
   maxMp: { type: Number, default: 50 },
   attack: { type: Number, default: 15 },
   potions: { type: Number, default: 3 },
-  weapon: { type: String, default: 'Wooden Sword' },
+  inventory: { type: Map, of: Number, default: {} },weapon: { type: String, default: 'Wooden Sword' },
   enemyHp: { type: Number, default: 0 },
   enemyName: { type: String, default: '' },
   lastDaily: { type: Date, default: null },
