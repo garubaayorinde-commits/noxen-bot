@@ -2393,4 +2393,81 @@ async function dungeonMove(ctx, action) {
   const f = dungeonFights.get(ctx.from.id);
   if (!f) { await ctx.answerCbQuery(); return ctx.reply('❌ You are not in a dungeon.\nUse /dungeons'); }
   const user = await getUser(ctx);
-  const e =
+  const e = getExtra(ctx.from.id);
+  const log = [];
+  let defending = false;
+  if (action === 'run') {
+    dungeonFights.delete(ctx.from.id);
+    user.hp = Math.max(1, f.hp); user.mp = f.mp; await user.save();
+    await ctx.answerCbQuery();
+    return ctx.editMessageText(`🏃 You escaped *${f.dungeon.name}* on Floor ${f.floor}.`, { parse_mode: 'Markdown' }).catch(() => ctx.reply('🏃 You escaped the dungeon.'));
+  }
+  if (action === 'defend') { defending = true; f.mp = Math.min(user.maxMp, f.mp + 10); log.push(`🛡️ *${user.username}* braces for impact. _+10 MP_`); }
+  else if (action === 'potion') {
+    if (user.potions <= 0) return ctx.answerCbQuery('No potions left!', { show_alert: true });
+    user.potions -= 1; f.hp = Math.min(user.maxHp, f.hp + 50); f.mp = Math.min(user.maxMp, f.mp + 30);
+    log.push(`🧪 *${user.username}* used a potion. _+50 HP, +30 MP_`);
+  } else {
+    let mult = 1, move = '⚔️';
+    if (action === 'skill') {
+      const skill = skills[user.className];
+      if (f.mp < skill.mp) return ctx.answerCbQuery(`Not enough MP! Need ${skill.mp}.`, { show_alert: true });
+      f.mp -= skill.mp; mult = skill.mult; move = `✨ ${skill.name}`;
+    }
+    let dmg = Math.floor(user.attack * mult) + Math.floor(Math.random() * 8);
+    if (Math.random() < 0.15) { dmg = Math.floor(dmg * 1.7); log.push(`💥 Critical. *${user.username}* lands the one that counts. *${dmg}*.`); }
+    else log.push(`${move} *${user.username}* strikes *${f.monster}*. *${dmg}*.`);
+    f.enemyHp -= dmg;
+  }
+  await ctx.answerCbQuery();
+  if (f.enemyHp <= 0) {
+    const d = f.dungeon;
+    if (f.boss) {
+      dungeonFights.delete(ctx.from.id);
+      user.hp = Math.max(1, f.hp); user.mp = f.mp; user.gold += d.gold; user.xp += d.xp;
+      let extra = '';
+      while (user.xp >= 100) { user.xp -= 100; user.level += 1; user.maxHp += 10; user.hp = user.maxHp; user.attack += 2; extra += `\n⭐ Level up! Level ${user.level}`; }
+      await user.save();
+      const text = `${log.join('\n')}\n\n🏆 *DUNGEON CLEARED!*\n👑 ${f.monster} defeated!\n🪙 +${d.gold} gold\n✨ +${d.xp} XP${extra}`;
+      return ctx.editMessageText(text, { parse_mode: 'Markdown' }).catch(() => ctx.reply(text, { parse_mode: 'Markdown' }));
+    }
+    if (d.floors === 999) {
+      const gold = Math.floor(d.gold * f.floor * 0.5);
+      const xp = Math.floor(d.xp * f.floor * 0.5);
+      log.push(`✅ Floor ${f.floor} cleared! _+${gold} gold, +${xp} XP_`);
+      user.gold += gold; user.xp += xp;
+      while (user.xp >= 100) { user.xp -= 100; user.level += 1; user.maxHp += 10; user.attack += 2; log.push(`⭐ Level up! Level ${user.level}`); }
+    } else log.push(`✅ *${f.monster}* defeated!`);
+    f.floor += 1; f.turn = 1; f.heavyNext = false;
+    spawnDungeon(f);
+    log.push(f.boss ? `👑 *${f.monster}* awaits you!` : `👹 A *${f.monster}* appeared!`);
+    await user.save();
+    const text = dungeonText(user, f, log);
+    return ctx.editMessageText(text, { parse_mode: 'Markdown', ...dungeonKeyboard(user) }).catch(() => ctx.reply(text, { parse_mode: 'Markdown', ...dungeonKeyboard(user) }));
+  }
+  const heavy = f.heavyNext; f.heavyNext = false;
+  if (Math.random() * 100 < Math.min(30, (e.agility || 0) * 2)) log.push(`⚡ *${user.username}* dodges the strike!`);
+  else {
+    let dmg = f.atk + Math.floor(Math.random() * 6);
+    if (heavy) dmg = Math.floor(dmg * 1.8);
+    if (defending) { const blocked = dmg - Math.floor(dmg * 0.3); dmg = Math.floor(dmg * 0.3); log.push(`🛡️ Shield absorbed *${blocked}* damage!`); }
+    f.hp -= dmg;
+    log.push(heavy ? `🩸 *${f.monster}* unleashes CLEAVE. *${dmg}*.` : `🩸 *${f.monster}* strikes back. *${dmg}*.`);
+  }
+  if (f.hp <= 0) {
+    dungeonFights.delete(ctx.from.id);
+    user.hp = 1; user.mp = f.mp; await user.save();
+    const text = `${log.join('\n')}\n\n💀 You died in *${f.dungeon.name}* on Floor ${f.floor}!\n❤️ HP left: 1. Heal and try again.`;
+    return ctx.editMessageText(text, { parse_mode: 'Markdown' }).catch(() => ctx.reply(text, { parse_mode: 'Markdown' }));
+  }
+  f.turn += 1;
+  if (f.turn % 3 === 0) f.heavyNext = true;
+  await user.save();
+  const text = dungeonText(user, f, log);
+  return ctx.editMessageText(text, { parse_mode: 'Markdown', ...dungeonKeyboard(user) }).catch(() => ctx.reply(text, { parse_mode: 'Markdown', ...dungeonKeyboard(user) }));
+}
+bot.action('dg_attack', ctx => dungeonMove(ctx, 'attack'));
+bot.action('dg_skill', ctx => dungeonMove(ctx, 'skill'));
+bot.action('dg_defend', ctx => dungeonMove(ctx, 'defend'));
+bot.action('dg_potion', ctx => dungeonMove(ctx, 'potion'));
+bot.action('dg_run', ctx => dungeonMove(ctx, 'run'));
