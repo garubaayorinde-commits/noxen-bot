@@ -2290,3 +2290,7 @@ bot.action('hunt_skill', ctx => huntMove(ctx, 'skill'));
 bot.action('hunt_defend', ctx => huntMove(ctx, 'defend'));
 bot.action('hunt_potion', ctx => huntMove(ctx, 'potion'));
 bot.action('hunt_run', ctx => huntMove(ctx, 'run'));
+// Hide internal errors from players
+bot.catch((err, ctx) => {
+  console.error('Bot error:', err.message);
+});
