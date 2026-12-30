@@ -100,6 +100,12 @@ bot.start(async (ctx) => {
   return ctx.reply(profileText(user));
 });
 
+bot.command(['inventory', 'inv'], async (ctx) => {
+  const user = await getUser(ctx);
+  const items = user.inventory ? [...user.inventory.entries()].filter(([, n]) => n > 0) : [];
+  const lines = items.length ? items.map(([name, n]) => `• ${name} x${n}`).join('\n') : 'No items yet. Hunt monsters to get drops.';
+  return ctx.reply(`🎒 INVENTORY\n\n🧪 Potions: ${user.potions}\n🗡️ Weapon: ${user.weapon}\n🛡️ Armor: ${user.armor}\n🪙 Gold: ${user.gold}\n\n📦 Items:\n${lines}`);
+});
 bot.command('profile', async (ctx) => {
   const user = await getUser(ctx);
   const text = profileText(user);
