@@ -9,7 +9,7 @@ app.listen(process.env.PORT || 3000, () => console.log('Server started'));
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
 bot.use(async (ctx, next) => {
-  const fixText = (text) => typeof text === 'string' ? text.replaceAll('the penalty still dey', 'the penalty is still active') : text;
+  const fixText = (text) => typeof text === 'string' ? text.replaceAll('the penalty still dey', 'the penalty is still active').replaceAll('penalty still dey', 'penalty is still active') : text;
   const originalReply = ctx.reply.bind(ctx);
   ctx.reply = (text, ...args) => originalReply(fixText(text), ...args);
   return next();
