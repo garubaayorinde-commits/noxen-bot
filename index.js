@@ -12,7 +12,10 @@ bot.use(async (ctx, next) => {
   const fixText = (text) => typeof text === 'string' ? text.replaceAll('the penalty still dey', 'the penalty is still active').replaceAll('penalty still dey', 'penalty is still active') : text;
   const originalReply = ctx.reply.bind(ctx);
   ctx.reply = (text, ...args) => originalReply(fixText(text), ...args);
-  return next();
+  if (ctx.callbackQuery?.data === 'penalty_run') {
+  await ctx.answerCbQuery('You cannot escape the penalty!', { show_alert: true });
+  return;
+}return next();
 });
 
 const userSchema = new mongoose.Schema({
