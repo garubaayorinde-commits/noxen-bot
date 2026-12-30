@@ -1967,3 +1967,22 @@ Telegram.prototype.sendMessage = function (id, text, ...r) {
   }
   return oldProtoSend.call(this, id, text, ...r);
 };
+bot.command('sell', async (ctx) => {
+  const prices = {'Slime Gel':10,'Wolf Fang':25,'Bone Shard':20,'Iron Ore':40,'Shadow Essence':100};
+  const user = await User.findOne({ telegramId: ctx.from.id });
+  if (!user) return ctx.reply('Use /start first.');
+  let args = ctx.message.text.split(' ').slice(1);
+  if (!args.length) return ctx.reply('💰 Sell prices:\n' + Object.entries(prices).map(([k,v]) => `${k}: ${v} gold`).join('\n') + '\n\nUse: /sell Slime Gel 1');
+  let qty = 1;
+  if (!isNaN(args[args.length-1])) qty = parseInt(args.pop());
+  const name = args.join(' ').toLowerCase();
+  const item = Object.keys(prices).find(k => k.toLowerCase() === name);
+  if (!item) return ctx.reply('Unknown item. Use /sell to see prices.');
+  const have = user.inventory?.get(item) || 0;
+  if (have < qty || qty < 1) return ctx.reply(`You only have ${have}x ${item}.`);
+  if (have === qty) user.inventory.delete(item); else user.inventory.set(item, have - qty);
+  user.markModified('inventory');
+  user.gold += prices[item] * qty;
+  await user.save();
+  ctx.reply(`💰 Sold ${item} x${qty} for ${prices[item] * qty} gold.\nGold: ${user.gold}`);
+});
