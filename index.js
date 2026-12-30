@@ -2142,3 +2142,36 @@ bot.command('use', async (ctx) => {
   await user.save();
   return ctx.reply(`🧪 Used *${item[0]}* (${item[2]})\n❤️ HP: *${user.hp}/${user.maxHp}*\n🔮 MP: *${user.mp}/${user.maxMp}*`, { parse_mode: 'Markdown' });
 });
+// English fix for Town/Potions
+const englishFix = t => typeof t === 'string' ? t
+  .replaceAll('You no get', 'You do not have')
+  .replaceAll('Buy for /potions', 'Buy it in /potions')
+  .replaceAll('Gold no reach! Try Inn.', 'Not enough gold! Try the Inn.')
+  .replaceAll('Gold no reach!', 'Not enough gold!')
+  .replaceAll('You don full already!', 'You are already full!')
+  .replaceAll('HP don full already!', 'Your HP is already full!')
+  .replaceAll('You don rest well!', 'You rested well!')
+  .replaceAll('Where you wan go?', 'Where would you like to go?')
+  .replaceAll('Rest restore HP and MP full.', 'Rest to fully restore HP and MP.')
+  .replaceAll('Doctors go heal you full.', 'The doctors will fully heal you.')
+  .replaceAll('You rest for Inn.', 'You rested at the Inn.')
+  .replaceAll('Hospital don heal you.', 'The Hospital healed you.')
+  .replaceAll('Use am:', 'Use it with:')
+  .replaceAll('dey fear fire skill', 'fears fire skills')
+  .replaceAll('dey pay well today', 'pays well today')
+  .replaceAll('say make you no enter battle with low HP', 'says do not enter battle with low HP')
+  .replaceAll('dey sell for 100 gold', 'sells for 100 gold')
+  .replaceAll('Old hunter say', 'An old hunter says')
+  .replaceAll('Bartender whisper say', 'The bartender whispers that')
+  .replaceAll('Drunk mage say', 'A drunk mage says')
+  .replaceAll('Hooded stranger', 'A hooded stranger')
+  .replaceAll('Merchant say', 'A merchant says')
+  .replaceAll('Gate monsters drop better gold', 'Gate monsters drop more gold')
+  : t;
+const { Telegram: Tg2 } = require('telegraf');
+const oldSend2 = Tg2.prototype.sendMessage;
+Tg2.prototype.sendMessage = function (id, text, ...r) { return oldSend2.call(this, id, englishFix(text), ...r); };
+const oldEdit2 = Tg2.prototype.editMessageText;
+Tg2.prototype.editMessageText = function (a, b, c, text, ...r) { return oldEdit2.call(this, a, b, c, englishFix(text), ...r); };
+const oldAnswer2 = Tg2.prototype.answerCbQuery;
+Tg2.prototype.answerCbQuery = function (id, text, ...r) { return oldAnswer2.call(this, id, englishFix(text), ...r); };
