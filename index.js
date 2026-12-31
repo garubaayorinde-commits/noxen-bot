@@ -3536,4 +3536,37 @@ bot.action('guild_leave', async (ctx) => {
   g.members = g.members.filter(m => m.id !== ctx.from.id);
   if (!g.members.length) await GuildModel.deleteOne({ name: g.name });
   else {
-    if (
+    if (g.leaderId === ctx.from.id) g.leaderId = g.members[0].id;
+    await g.save();
+  }
+  feat.guildName = null;
+  await ctx.answerCbQuery('Left the guild');
+  const s = await guildScreen(ctx);
+  return ctx.editMessageText(s.text, s.keyboard).catch(() => {});
+});
+bot.action('guild_donate', async (ctx) => {
+  const feat = getFeat(ctx.from.id);
+  const g = feat.guildName ? await GuildModel.findOne({ name: feat.guildName }) : null;
+  if (!g) return ctx.answerCbQuery('Not in a guild');
+  const user = await getUser(ctx);
+  if (user.gold < 100) return ctx.answerCbQuery('Not enough gold');
+  user.gold -= 100;
+  g.treasury += 100;
+  g.xp += 10;
+  if (g.xp >= 100) { g.xp -= 100; g.level++; }
+  await g.save();
+  await ctx.answerCbQuery('Donated 100 gold! Guild XP +10');
+  const s = await guildScreen(ctx);
+  return ctx.editMessageText(s.text, s.keyboard).catch(() => {});
+});
+
+// add Guild button to /play menu
+playKeyboard = function () {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('📊 Status', 'play_status'), Markup.button.callback('📖 Story', 'menu_story')],
+    [Markup.button.callback('🌑 Shadows', 'feat_shadows'), Markup.button.callback('🛒 Shop', 'feat_shop')],
+    [Markup.button.callback('🎒 Equipment', 'play_equip'), Markup.button.callback('🏰 Guild', 'play_guild')],
+    [Markup.button.callback('❄️ Frost Monarch', 'monarch_start'), Markup.button.callback('⚔️ Job Change', 'feat_job')],
+    [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key'), Markup.button.callback('😴 Rest', 'feat_rest')]
+  ]);
+};
