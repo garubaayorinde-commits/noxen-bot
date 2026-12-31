@@ -3570,3 +3570,54 @@ playKeyboard = function () {
     [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key'), Markup.button.callback('😴 Rest', 'feat_rest')]
   ]);
 };
+// ===== RUBIES CURRENCY =====
+const RubyModel = mongoose2.models.RubyWallet || mongoose2.model('RubyWallet', new mongoose2.Schema({
+  userId: { type: Number, unique: true },
+  rubies: { type: Number, default: 0 }
+}));
+const MOD_IDS = []; // we add your ID after
+async function getRubies(userId) {
+  const w = await RubyModel.findOne({ userId });
+  return w ? w.rubies : 0;
+}
+async function addRubies(userId, amount) {
+  const w = await RubyModel.findOneAndUpdate(
+    { userId }, { $inc: { rubies: amount } },
+    { upsert: true, new: true }
+  );
+  return w.rubies;
+}
+bot.command('myid', (ctx) => ctx.reply('Your ID: ' + ctx.from.id));
+bot.command('rubies', async (ctx) => {
+  const bal = await getRubies(ctx.from.id);
+  return ctx.reply(`💎 Rubies: ${bal}\nRubies can only be given by the owner and mods.`);
+});
+function rubyTarget(ctx) {
+  const parts = ctx.message.text.split(' ').slice(1);
+  if (ctx.message.reply_to_message) {
+    return { id: ctx.message.reply_to_message.from.id, amount: parseInt(parts[0]) };
+  }
+  return { id: parseInt(parts[0]), amount: parseInt(parts[1]) };
+}
+bot.command('giverubies', async (ctx) => {
+  if (!MOD_IDS.includes(ctx.from.id)) return ctx.reply('⛔ Mods only.');
+  const { id, amount } = rubyTarget(ctx);
+  if (!id || !amount) return ctx.reply('Usage: reply to a player with /giverubies 100\nor /giverubies <userId> <amount>');
+  const bal = await addRubies(id, amount);
+  return ctx.reply(`💎 Gave ${amount} rubies. Their balance: ${bal}`);
+});
+bot.command('takerubies', async (ctx) => {
+  if (!MOD_IDS.includes(ctx.from.id)) return ctx.reply('⛔ Mods only.');
+  const { id, amount } = rubyTarget(ctx);
+  if (!id || !amount) return ctx.reply('Usage: reply to a player with /takerubies 100\nor /takerubies <userId> <amount>');
+  const bal = await addRubies(id, -amount);
+  return ctx.reply(`💎 Took ${amount} rubies. Their balance: ${bal}`);
+});
+
+// show rubies in /play menu
+const oldPlayText = playText;
+playText = async function (ctx) {
+  const text = await oldPlayText(ctx);
+  const bal = await getRubies(ctx.from.id);
+  return text.replace(/(🪙 Gold: \d+\n)/, `$1💎 Rubies: ${bal}\n`);
+};
