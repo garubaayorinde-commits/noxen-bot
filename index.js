@@ -3621,3 +3621,4 @@ playText = async function (ctx) {
   const bal = await getRubies(ctx.from.id);
   return text.replace(/(🪙 Gold: \d+\n)/, `$1💎 Rubies: ${bal}\n`);
 };
+MOD_IDS.push(8070722483);
