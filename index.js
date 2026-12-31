@@ -2490,3 +2490,13 @@ const levelTracker = new Map();
     }
   }, 5000);
 })();
+setTimeout(async () => {
+  if (Date.now() > Date.parse('2026-12-31T08:55:00+01:00')) return;
+  const users = await User.find();
+  for (const u of users) {
+    if (u.level <= 1) continue;
+    const sys = getSystem(u.telegramId);
+    sys.points += (u.level - 1) * 3;
+    saveSystem(u.telegramId, sys);
+  }
+}, 15000);
