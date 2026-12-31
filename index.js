@@ -3361,3 +3361,98 @@ playKeyboard = function () {
     [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key'), Markup.button.callback('😴 Rest', 'feat_rest')]
   ]);
 };
+// ===== EQUIPMENT =====
+const EQUIP_CATALOG = {
+  rusty_dagger: { name: '🗡️ Rusty Dagger', slot: 'weapon', atk: 5 },
+  knight_killer: { name: '🗡️ Knight Killer', slot: 'weapon', atk: 25 },
+  kasaka_fang: { name: '🐍 Kasaka\'s Venom Fang', slot: 'weapon', atk: 40 },
+  demon_king_dagger: { name: '🔥 Demon King\'s Dagger', slot: 'weapon', atk: 80 },
+  worn_armor: { name: '🛡️ Worn Armor', slot: 'armor', def: 5, hp: 20 },
+  knight_armor: { name: '🛡️ Knight Armor', slot: 'armor', def: 25, hp: 100 },
+  demon_armor: { name: '🔥 Demon Monarch Armor', slot: 'armor', def: 60, hp: 300 },
+  assassin_ring: { name: '💍 Assassin Ring', slot: 'accessory', agi: 15 },
+  monarch_earring: { name: '👑 Monarch Earring', slot: 'accessory', int: 30, mp: 100 }
+};
+function ensureEquip(feat) {
+  if (!feat.bag) feat.bag = [];
+  if (!feat.equipment) feat.equipment = { weapon: null, armor: null, accessory: null };
+  return feat;
+}
+function equipBonus(feat) {
+  ensureEquip(feat);
+  const b = { atk: 0, def: 0, hp: 0, mp: 0, agi: 0, int: 0 };
+  Object.values(feat.equipment).forEach(id => {
+    const item = EQUIP_CATALOG[id];
+    if (!item) return;
+    Object.keys(b).forEach(k => { if (item[k]) b[k] += item[k]; });
+  });
+  return b;
+}
+function equipText(feat) {
+  ensureEquip(feat);
+  const eq = feat.equipment;
+  const name = id => id ? EQUIP_CATALOG[id].name : '— empty —';
+  const b = equipBonus(feat);
+  return (
+    '🎒 [ EQUIPMENT ]\n━━━━━━━━━━━━━━━━━━\n' +
+    `⚔️ Weapon: ${name(eq.weapon)}\n` +
+    `🛡️ Armor: ${name(eq.armor)}\n` +
+    `💍 Accessory: ${name(eq.accessory)}\n` +
+    '━━━━━━━━━━━━━━━━━━\n' +
+    `Bonuses: ATK +${b.atk}  DEF +${b.def}\n` +
+    `HP +${b.hp}  MP +${b.mp}  AGI +${b.agi}  INT +${b.int}\n\n` +
+    'Tap an item in your bag to equip it:'
+  );
+}
+function equipKeyboard(feat) {
+  ensureEquip(feat);
+  const rows = feat.bag.map(id => [
+    Markup.button.callback(
+      (Object.values(feat.equipment).includes(id) ? '✅ ' : '') + EQUIP_CATALOG[id].name,
+      'equip_item:' + id
+    )
+  ]);
+  if (!feat.starterClaimed) rows.push([Markup.button.callback('🎁 Claim Starter Set', 'equip_claim')]);
+  rows.push([Markup.button.callback('⬅️ Back', 'play_menu')]);
+  return Markup.inlineKeyboard(rows);
+}
+bot.action('play_equip', async (ctx) => {
+  await ctx.answerCbQuery();
+  const feat = ensureEquip(getFeat(ctx.from.id));
+  return ctx.editMessageText(equipText(feat), equipKeyboard(feat))
+    .catch(() => ctx.reply(equipText(feat), equipKeyboard(feat)));
+});
+bot.action('equip_claim', async (ctx) => {
+  const feat = ensureEquip(getFeat(ctx.from.id));
+  if (!feat.starterClaimed) {
+    feat.starterClaimed = true;
+    feat.bag.push('rusty_dagger', 'worn_armor', 'assassin_ring');
+    await ctx.answerCbQuery('🎁 Starter set received!');
+  } else await ctx.answerCbQuery('Already claimed');
+  return ctx.editMessageText(equipText(feat), equipKeyboard(feat)).catch(() => {});
+});
+bot.action(/^equip_item:(.+)$/, async (ctx) => {
+  const feat = ensureEquip(getFeat(ctx.from.id));
+  const id = ctx.match[1];
+  const item = EQUIP_CATALOG[id];
+  if (!item || !feat.bag.includes(id)) return ctx.answerCbQuery('Item not found');
+  if (feat.equipment[item.slot] === id) {
+    feat.equipment[item.slot] = null;
+    await ctx.answerCbQuery('Unequipped ' + item.name);
+  } else {
+    feat.equipment[item.slot] = id;
+    await ctx.answerCbQuery('Equipped ' + item.name);
+  }
+  return ctx.editMessageText(equipText(feat), equipKeyboard(feat)).catch(() => {});
+});
+
+// add Equipment button to /play menu
+playKeyboard = function () {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('📊 Status', 'play_status'), Markup.button.callback('📖 Story', 'menu_story')],
+    [Markup.button.callback('🌑 Shadows', 'feat_shadows'), Markup.button.callback('🛒 Shop', 'feat_shop')],
+    [Markup.button.callback('🎒 Equipment', 'play_equip'), Markup.button.callback('😴 Rest', 'feat_rest')],
+    [Markup.button.callback('❄️ Frost Monarch', 'monarch_start'), Markup.button.callback('⚔️ Job Change', 'feat_job')],
+    [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key')]
+  ]);
+};
