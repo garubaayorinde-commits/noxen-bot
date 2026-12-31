@@ -3721,3 +3721,11 @@ bot.command('giveitem', async (ctx) => {
   await saveEquip(targetId);
   return ctx.reply(`✅ Gave ${EQUIP_CATALOG[itemId].name} to ${targetId}`);
 });
+bot.command('mybag', async (ctx) => {
+  const feat = ensureEquip(getFeat(ctx.from.id));
+  const saved = await EquipSave.findOne({ userId: ctx.from.id }).catch(() => null);
+  return ctx.reply(
+    '🎒 Bag in memory: ' + (feat.bag.join(', ') || 'empty') +
+    '\n💾 Bag in database: ' + ((saved && saved.bag.join(', ')) || 'empty')
+  );
+});
