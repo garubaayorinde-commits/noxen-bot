@@ -3729,3 +3729,12 @@ bot.command('mybag', async (ctx) => {
     '\n💾 Bag in database: ' + ((saved && saved.bag.join(', ')) || 'empty')
   );
 });
+// reply to someone's message with /getid
+bot.command('getid', async (ctx) => {
+  const r = ctx.message.reply_to_message;
+  if (!r) return ctx.reply('Reply to their message with /getid');
+  return ctx.reply(
+    `👤 ${r.from.first_name}\n🆔 ID: ${r.from.id}` +
+    (r.from.username ? `\n@${r.from.username}` : '')
+  );
+});
