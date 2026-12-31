@@ -3677,3 +3677,47 @@ playKeyboard = function () {
     [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key')]
   ]);
 };
+// ===== PERSISTENT BAG + GIVE ITEM =====
+const EquipSave = mongoose.models.EquipSave || mongoose.model('EquipSave', new mongoose.Schema({
+  userId: { type: Number, unique: true },
+  bag: { type: [String], default: [] },
+  equipped: { type: Object, default: {} }
+}));
+async function saveEquip(userId) {
+  const feat = ensureEquip(getFeat(userId));
+  await EquipSave.updateOne(
+    { userId },
+    { $set: { bag: feat.bag, equipped: feat.equipped } },
+    { upsert: true }
+  ).catch(() => {});
+}
+// load everyone's bag on startup
+(async () => {
+  const all = await EquipSave.find({}).catch(() => []);
+  for (const doc of all) {
+    const feat = ensureEquip(getFeat(doc.userId));
+    feat.bag = doc.bag || [];
+    feat.equipped = doc.equipped || feat.equipped;
+  }
+  console.log('Loaded equipment for', all.length, 'players');
+})();
+// save whenever the Ruby Shop screen redraws (right after a buy)
+const _rubyShopScreen = rubyShopScreen;
+rubyShopScreen = async function (ctx) {
+  await saveEquip(ctx.from.id);
+  return _rubyShopScreen(ctx);
+};
+// mods: /giveitem <userId> <itemId>
+bot.command('giveitem', async (ctx) => {
+  if (!MOD_IDS.includes(ctx.from.id)) return ctx.reply('⛔ Mods only.');
+  const parts = ctx.message.text.split(/\s+/);
+  const targetId = Number(parts[1]);
+  const itemId = parts[2];
+  if (!targetId || !EQUIP_CATALOG[itemId]) {
+    return ctx.reply('Usage: /giveitem <userId> <itemId>\nItems: ' + Object.keys(EQUIP_CATALOG).join(', '));
+  }
+  const feat = ensureEquip(getFeat(targetId));
+  if (!feat.bag.includes(itemId)) feat.bag.push(itemId);
+  await saveEquip(targetId);
+  return ctx.reply(`✅ Gave ${EQUIP_CATALOG[itemId].name} to ${targetId}`);
+});
