@@ -3227,3 +3227,44 @@ bot.action('menu_story', async (ctx) => {
   await ctx.answerCbQuery();
   return showStory(ctx);
 });
+// ===== ADMIN: RESET PLAYER =====
+bot.command('resetplayer', async (ctx) => {
+  const parts = ctx.message.text.split(' ');
+  const name = parts[1];
+  const key = parts[2];
+  if (key !== 'NOXENRESET2026')
+    return ctx.reply('❌ Wrong key.');
+  if (!name)
+    return ctx.reply('Usage: /resetplayer Username NOXENRESET2026');
+  const target = await User.findOne({
+    username: new RegExp('^' + name + '$', 'i')
+  });
+  if (!target) return ctx.reply(`❌ No player named ${name}.`);
+  target.level = 1;
+  target.xp = 0;
+  target.gold = 100;
+  target.maxHp = 100;
+  target.hp = 100;
+  target.maxMp = 50;
+  target.mp = 50;
+  target.attack = 15;
+  target.potions = 3;
+  target.inventory = [];
+  await target.save();
+  const id = target.telegramId;
+  capCache.set(id, { capUnlocked: false, demonHeart: false, sense: 0, title: '' });
+  featCache.set(id, { shadows: [], keys: 0, fatigue: 0, lastRest: 0 });
+  storyCache.set(id, 0);
+  const sys = getSystem(id);
+  sys.points = 0; sys.progress = 0; sys.done = false;
+  const extra = getExtra(id);
+  extra.agility = 0;
+  await CapData.findOneAndUpdate({ telegramId: id },
+    { capUnlocked: false, demonHeart: false, sense: 0, title: '' }, { upsert: true });
+  await FeatData.findOneAndUpdate({ telegramId: id },
+    { shadows: [], keys: 0, fatigue: 0, lastRest: 0 }, { upsert: true });
+  await StoryData.findOneAndUpdate({ telegramId: id },
+    { chapter: 0 }, { upsert: true });
+  xpTracker.set(id, 100);
+  return ctx.reply(`✅ ${target.username} has been reset to Level 1.`);
+});
