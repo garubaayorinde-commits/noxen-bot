@@ -3188,3 +3188,42 @@ async function storyMove(ctx, useSkill) {
 }
 bot.action('story_attack', ctx => storyMove(ctx, false));
 bot.action('story_skill', ctx => storyMove(ctx, true));
+// ===== SYSTEM MENU v2 =====
+function bar(cur, max, size = 10) {
+  const filled = Math.max(0, Math.min(size, Math.round((cur / max) * size)));
+  return '█'.repeat(filled) + '░'.repeat(size - filled);
+}
+async function showMenu(ctx) {
+  const user = await getUser(ctx);
+  const feat = getFeat(ctx.from.id);
+  const cap = levelCapOf(ctx.from.id);
+  const text =
+    '╔══════════════════╗\n' +
+    '   [ NOTIFICATION ]\n' +
+    '╚══════════════════╝\n' +
+    `👤 ${user.username}\n` +
+    `⭐ Lv.${user.level}/${cap}  ${user.className}\n` +
+    `👑 ${titleOf(user)}\n` +
+    `❤️ HP ${bar(user.hp, user.maxHp)} ${user.hp}/${user.maxHp}\n` +
+    `🔮 MP ${bar(user.mp, user.maxMp)} ${user.mp}/${user.maxMp}\n` +
+    `✨ XP ${bar(user.xp, 100)} ${user.xp}/100\n` +
+    `🪙 Gold: ${user.gold}   🌑 Shadows: ${feat.shadows.length}/20\n` +
+    `😩 Fatigue: ${feat.fatigue}/100\n` +
+    '━━━━━━━━━━━━━━━━━━\n' +
+    'What will you do, Player?';
+  return ctx.reply(text, Markup.inlineKeyboard([
+    [Markup.button.callback('📊 Status', 'menu_system'), Markup.button.callback('📖 Story', 'menu_story')],
+    [Markup.button.callback('🌑 Shadows', 'feat_shadows'), Markup.button.callback('🛒 Shop', 'feat_shop')],
+    [Markup.button.callback('❄️ Frost Monarch', 'monarch_start'), Markup.button.callback('⚔️ Job Change', 'feat_job')],
+    [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key'), Markup.button.callback('😴 Rest', 'feat_rest')]
+  ]));
+}
+bot.command('menu', showMenu);
+bot.action('menu_system', async (ctx) => {
+  await ctx.answerCbQuery();
+  return ctx.reply(await systemText(ctx), systemKeyboard());
+});
+bot.action('menu_story', async (ctx) => {
+  await ctx.answerCbQuery();
+  return showStory(ctx);
+});
