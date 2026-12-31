@@ -8,6 +8,21 @@ app.get('/', (req, res) => res.send('NOXEN Bot is running'));
 app.listen(process.env.PORT || 3000, () => console.log('Server started'));
 
 const bot = new Telegraf(process.env.BOT_TOKEN);
+let maintenance = false;
+const OWNER_ID = 8070722483;
+
+bot.command('maintenance', (ctx) => {
+  if (ctx.from.id !== OWNER_ID) return;
+  maintenance = !maintenance;
+  ctx.reply(maintenance ? '🛠 Maintenance ON' : '✅ Maintenance OFF');
+});
+
+bot.use((ctx, next) => {
+  if (maintenance && ctx.from?.id !== OWNER_ID) {
+    return ctx.reply('🛠 Bot dey maintenance, try again later.');
+  }
+  return next();
+});
 bot.use(async (ctx, next) => {
   const fixText = (text) => typeof text === 'string' ? text.replaceAll('the penalty still dey', 'the penalty is still active').replaceAll('penalty still dey', 'penalty is still active') : text;
   const originalReply = ctx.reply.bind(ctx);
