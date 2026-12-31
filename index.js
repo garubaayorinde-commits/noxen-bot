@@ -3268,3 +3268,14 @@ bot.command('resetplayer', async (ctx) => {
   xpTracker.set(id, 100);
   return ctx.reply(`✅ ${target.username} has been reset to Level 1.`);
 });
+// ===== ANTI-CHEAT CLAMP =====
+setInterval(async () => {
+  try {
+    await User.updateMany({ level: { $gt: 100 } },
+      { $set: { level: 100, xp: 0 } });
+    await User.updateMany({ maxHp: { $gt: 1500 } },
+      { $set: { maxHp: 1500, hp: 1500 } });
+    await User.updateMany({ attack: { $gt: 400 } },
+      { $set: { attack: 400 } });
+  } catch (e) { console.log('Clamp error:', e.message); }
+}, 60000);
