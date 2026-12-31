@@ -3279,3 +3279,8 @@ setInterval(async () => {
       { $set: { attack: 400 } });
   } catch (e) { console.log('Clamp error:', e.message); }
 }, 60000);
+// ===== SLIM BARS OVERRIDE =====
+bar = function (cur, max, size = 10) {
+  const filled = Math.max(0, Math.min(size, Math.round((cur / max) * size)));
+  return '▰'.repeat(filled) + '▱'.repeat(size - filled);
+};
