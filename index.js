@@ -3456,3 +3456,84 @@ playKeyboard = function () {
     [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key')]
   ]);
 };
+// ===== GUILDS (MongoDB) =====
+const mongoose2 = require('mongoose');
+const GuildModel = mongoose2.models.Guild || mongoose2.model('Guild', new mongoose2.Schema({
+  name: { type: String, unique: true },
+  leaderId: Number,
+  level: { type: Number, default: 1 },
+  xp: { type: Number, default: 0 },
+  treasury: { type: Number, default: 0 },
+  members: [{ id: Number, name: String }]
+}));
+
+async function guildScreen(ctx) {
+  const feat = getFeat(ctx.from.id);
+  const g = feat.guildName ? await GuildModel.findOne({ name: feat.guildName }) : null;
+  if (g) {
+    const members = g.members.map((m, i) =>
+      `${i + 1}. ${m.name}${m.id === g.leaderId ? ' 👑' : ''}`).join('\n');
+    return {
+      text: `🏰 [ ${g.name} ]\n━━━━━━━━━━━━━━━━━━\n⭐ Guild Lv.${g.level}  XP ${g.xp}/100\n👥 Members: ${g.members.length}/30\n🪙 Treasury: ${g.treasury} gold\n━━━━━━━━━━━━━━━━━━\n${members}`,
+      keyboard: Markup.inlineKeyboard([
+        [Markup.button.callback('💰 Donate 100 Gold', 'guild_donate')],
+        [Markup.button.callback('🚪 Leave Guild', 'guild_leave')],
+        [Markup.button.callback('⬅️ Back', 'play_menu')]
+      ])
+    };
+  }
+  feat.guildName = null;
+  const list = await GuildModel.find({}).limit(20);
+  const rows = list.map(g => [
+    Markup.button.callback(`🏰 ${g.name} (${g.members.length}/30)`, 'guild_join:' + encodeURIComponent(g.name))
+  ]);
+  rows.push([Markup.button.callback('⬅️ Back', 'play_menu')]);
+  return {
+    text: '🏰 [ GUILDS ]\n━━━━━━━━━━━━━━━━━━\n' +
+      (list.length ? 'Tap a guild to join it:' : 'No guilds yet.\nCreate one with:\n/guildcreate YourGuildName'),
+    keyboard: Markup.inlineKeyboard(rows)
+  };
+}
+bot.command('guildcreate', async (ctx) => {
+  const feat = getFeat(ctx.from.id);
+  if (feat.guildName) return ctx.reply('You are already in ' + feat.guildName + '. Leave it first.');
+  const name = ctx.message.text.split(' ').slice(1).join(' ').trim();
+  if (!name) return ctx.reply('Usage: /guildcreate YourGuildName');
+  if (name.length > 24) return ctx.reply('Guild name too long (max 24).');
+  if (await GuildModel.findOne({ name })) return ctx.reply('That guild name is taken.');
+  const user = await getUser(ctx);
+  await GuildModel.create({
+    name, leaderId: ctx.from.id,
+    members: [{ id: ctx.from.id, name: user.username }]
+  });
+  feat.guildName = name;
+  return ctx.reply(`🏰 Guild created: ${name}\nYou are the Guild Master 👑\nOthers can join from /play > Guild.`);
+});
+bot.action('play_guild', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = await guildScreen(ctx);
+  return ctx.editMessageText(s.text, s.keyboard).catch(() => ctx.reply(s.text, s.keyboard));
+});
+bot.action(/^guild_join:(.+)$/, async (ctx) => {
+  const feat = getFeat(ctx.from.id);
+  const name = decodeURIComponent(ctx.match[1]);
+  const g = await GuildModel.findOne({ name });
+  if (!g) return ctx.answerCbQuery('Guild not found');
+  if (feat.guildName) return ctx.answerCbQuery('Already in a guild');
+  if (g.members.length >= 30) return ctx.answerCbQuery('Guild is full');
+  const user = await getUser(ctx);
+  g.members.push({ id: ctx.from.id, name: user.username });
+  await g.save();
+  feat.guildName = name;
+  await ctx.answerCbQuery('Joined ' + name + '!');
+  const s = await guildScreen(ctx);
+  return ctx.editMessageText(s.text, s.keyboard).catch(() => {});
+});
+bot.action('guild_leave', async (ctx) => {
+  const feat = getFeat(ctx.from.id);
+  const g = feat.guildName ? await GuildModel.findOne({ name: feat.guildName }) : null;
+  if (!g) { feat.guildName = null; return ctx.answerCbQuery('Not in a guild'); }
+  g.members = g.members.filter(m => m.id !== ctx.from.id);
+  if (!g.members.length) await GuildModel.deleteOne({ name: g.name });
+  else {
+    if (
