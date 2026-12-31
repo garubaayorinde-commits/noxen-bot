@@ -3284,3 +3284,8 @@ bar = function (cur, max, size = 10) {
   const filled = Math.max(0, Math.min(size, Math.round((cur / max) * size)));
   return '▰'.repeat(filled) + '▱'.repeat(size - filled);
 };
+// ===== SLIM BARS v2 =====
+bar = function (cur, max, size = 6) {
+  const filled = Math.max(0, Math.min(size, Math.round((cur / max) * size)));
+  return '▰'.repeat(filled) + '▱'.repeat(size - filled);
+};
