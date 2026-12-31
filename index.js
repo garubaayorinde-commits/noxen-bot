@@ -19,7 +19,7 @@ bot.command('maintenance', (ctx) => {
 
 bot.use((ctx, next) => {
   if (maintenance && ctx.from?.id !== OWNER_ID) {
-    return ctx.reply('🛠 Bot dey maintenance, try again later.');
+    return ctx.reply('🛠 Bot is under  maintenance, try again later.');
   }
   return next();
 });
