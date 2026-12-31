@@ -2471,3 +2471,22 @@ bot.action('dg_skill', ctx => dungeonMove(ctx, 'skill'));
 bot.action('dg_defend', ctx => dungeonMove(ctx, 'defend'));
 bot.action('dg_potion', ctx => dungeonMove(ctx, 'potion'));
 bot.action('dg_run', ctx => dungeonMove(ctx, 'run'));
+const levelTracker = new Map();
+(async () => {
+  const users = await User.find();
+  users.forEach(u => levelTracker.set(String(u.telegramId), u.level));
+  setInterval(async () => {
+    const users = await User.find();
+    for (const u of users) {
+      const key = String(u.telegramId);
+      const old = levelTracker.get(key);
+      if (old === undefined) { levelTracker.set(key, u.level); continue; }
+      if (u.level > old) {
+        const sys = getSystem(u.telegramId);
+        sys.points += (u.level - old) * 3;
+        saveSystem(u.telegramId, sys);
+        levelTracker.set(key, u.level);
+      }
+    }
+  }, 5000);
+})();
