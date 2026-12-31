@@ -3334,3 +3334,30 @@ bot.action('play_menu', async (ctx) => {
   return ctx.editMessageText(await playText(ctx), playKeyboard())
     .catch(async () => ctx.reply(await playText(ctx), playKeyboard()));
 });
+// ===== SHADOWS IN MENU =====
+bot.action('play_shadows', async (ctx) => {
+  await ctx.answerCbQuery();
+  const feat = getFeat(ctx.from.id);
+  let text = '🌑 [ SHADOW ARMY ]\n━━━━━━━━━━━━━━━━━━\n';
+  if (!feat.shadows.length) {
+    text += 'No shadows extracted yet.\nDefeat enemies and use Arise.';
+  } else {
+    feat.shadows.forEach((s, i) => {
+      text += `${i + 1}. ${s.name}  Lv.${s.level || 1}\n`;
+    });
+    text += `━━━━━━━━━━━━━━━━━━\nTotal: ${feat.shadows.length}/20`;
+  }
+  return ctx.editMessageText(text, Markup.inlineKeyboard([
+    [Markup.button.callback('⬅️ Back', 'play_menu')]
+  ])).catch(() => ctx.reply(text));
+});
+
+// point the Shadows button to the new screen
+playKeyboard = function () {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('📊 Status', 'play_status'), Markup.button.callback('📖 Story', 'menu_story')],
+    [Markup.button.callback('🌑 Shadows', 'play_shadows'), Markup.button.callback('🛒 Shop', 'feat_shop')],
+    [Markup.button.callback('❄️ Frost Monarch', 'monarch_start'), Markup.button.callback('⚔️ Job Change', 'feat_job')],
+    [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key'), Markup.button.callback('😴 Rest', 'feat_rest')]
+  ]);
+};
