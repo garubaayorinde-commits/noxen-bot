@@ -3622,3 +3622,58 @@ playText = async function (ctx) {
   return text.replace(/(🪙 Gold: \d+\n)/, `$1💎 Rubies: ${bal}\n`);
 };
 MOD_IDS.push(8070722483);
+// ===== RUBY SHOP =====
+const RUBY_PRICES = {
+  knight_killer: 50,
+  kasaka_fang: 120,
+  demon_king_dagger: 300,
+  knight_armor: 60,
+  demon_armor: 250,
+  monarch_earring: 150
+};
+async function rubyShopScreen(ctx) {
+  const feat = ensureEquip(getFeat(ctx.from.id));
+  const bal = await getRubies(ctx.from.id);
+  const rows = Object.entries(RUBY_PRICES).map(([id, price]) => [
+    Markup.button.callback(
+      `${feat.bag.includes(id) ? '✅' : '💎' + price} ${EQUIP_CATALOG[id].name}`,
+      'ruby_buy:' + id
+    )
+  ]);
+  rows.push([Markup.button.callback('⬅️ Back', 'play_menu')]);
+  return {
+    text: `💎 [ RUBY SHOP ]\n━━━━━━━━━━━━━━━━━━\nYour rubies: ${bal}\nPremium equipment, rubies only.\nTap an item to buy it:`,
+    keyboard: Markup.inlineKeyboard(rows)
+  };
+}
+bot.action('play_rubyshop', async (ctx) => {
+  await ctx.answerCbQuery();
+  const s = await rubyShopScreen(ctx);
+  return ctx.editMessageText(s.text, s.keyboard).catch(() => ctx.reply(s.text, s.keyboard));
+});
+bot.action(/^ruby_buy:(.+)$/, async (ctx) => {
+  const feat = ensureEquip(getFeat(ctx.from.id));
+  const id = ctx.match[1];
+  const price = RUBY_PRICES[id];
+  if (!price) return ctx.answerCbQuery('Item not found');
+  if (feat.bag.includes(id)) return ctx.answerCbQuery('You already own this');
+  const bal = await getRubies(ctx.from.id);
+  if (bal < price) return ctx.answerCbQuery(`Not enough rubies. Need ${price}, you have ${bal}`);
+  await addRubies(ctx.from.id, -price);
+  feat.bag.push(id);
+  await ctx.answerCbQuery('Bought ' + EQUIP_CATALOG[id].name + '!');
+  const s = await rubyShopScreen(ctx);
+  return ctx.editMessageText(s.text, s.keyboard).catch(() => {});
+});
+
+// add Ruby Shop button to /play menu
+playKeyboard = function () {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('📊 Status', 'play_status'), Markup.button.callback('📖 Story', 'menu_story')],
+    [Markup.button.callback('🌑 Shadows', 'feat_shadows'), Markup.button.callback('🛒 Shop', 'feat_shop')],
+    [Markup.button.callback('🎒 Equipment', 'play_equip'), Markup.button.callback('🏰 Guild', 'play_guild')],
+    [Markup.button.callback('💎 Ruby Shop', 'play_rubyshop'), Markup.button.callback('😴 Rest', 'feat_rest')],
+    [Markup.button.callback('❄️ Frost Monarch', 'monarch_start'), Markup.button.callback('⚔️ Job Change', 'feat_job')],
+    [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key')]
+  ]);
+};
