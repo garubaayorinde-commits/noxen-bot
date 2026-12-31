@@ -2837,7 +2837,7 @@ function wrapMove(original, fightMap, nameOf, lvOf) {
         f.enemyHp <= 0 && name) trackKill(ctx, name, lv);
   };
 }
-huntMove = wrapMove(huntMove, fights, f => f.name, f => monsterLv(f.xp));
+huntMove = wrapMove(huntMove, huntFights, f => f.name, f => monsterLv(f.xp));
 dungeonMove = wrapMove(dungeonMove, dungeonFights, f => f.monster, f => f.dungeon.req + f.floor - 1);
 gateMove = wrapMove(gateMove, gateFights, f => f.monster, f => gates[f.rank].req + f.floor);
 async function doArise(ctx) {
