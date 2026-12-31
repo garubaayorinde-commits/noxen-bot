@@ -2515,3 +2515,221 @@ setTimeout(async () => {
     
   }
 }, 15000);
+// ===== NOXEN UPDATE: Level Cap + Frost Monarch + System v3 =====
+const CapData = mongoose.model('CapData', new mongoose.Schema({
+  telegramId: { type: Number, unique: true },
+  capUnlocked: { type: Boolean, default: false },
+  demonHeart: { type: Boolean, default: false },
+  sense: { type: Number, default: 0 },
+  title: { type: String, default: '' }
+}));
+const capCache = new Map();
+let capLoaded = false;
+CapData.find().then(rows => {
+  rows.forEach(r => capCache.set(r.telegramId, {
+    capUnlocked: r.capUnlocked, demonHeart: r.demonHeart,
+    sense: r.sense, title: r.title
+  }));
+  capLoaded = true;
+}).catch(err => console.error(err));
+function getCap(id) {
+  if (!capCache.has(id)) capCache.set(id, { capUnlocked: false, demonHeart: false, sense: 0, title: '' });
+  return capCache.get(id);
+}
+setInterval(async () => {
+  for (const [id, c] of capCache) {
+    await CapData.findOneAndUpdate({ telegramId: id }, c, { upsert: true }).catch(() => {});
+  }
+}, 5000);
+const levelCapOf = id => getCap(id).capUnlocked ? 200 : 100;
+function titleOf(user) {
+  const c = getCap(user.telegramId);
+  if (c.title) return c.title;
+  if (user.level >= 100) return 'Monarch Candidate';
+  if (user.level >= 50) return 'Shadow Monarch\'s Heir';
+  if (user.level >= 30) return 'One Who Overcame Adversity';
+  if (user.level >= 15) return 'Wolf Assassin';
+  if (user.level >= 5) return 'Novice Hunter';
+  return 'Weakest Hunter of All Mankind';
+}
+
+// XP scaling + level cap, enforced on every save
+const xpTracker = new Map();
+User.find().then(rows => rows.forEach(u =>
+  xpTracker.set(u.telegramId, u.level * 100 + u.xp))).catch(() => {});
+const oldUserSave = User.prototype.save;
+User.prototype.save = async function (...args) {
+  const cap = levelCapOf(this.telegramId);
+  const before = xpTracker.get(this.telegramId);
+  let total = this.level * 100 + this.xp;
+  if (before !== undefined && total > before && this.level > 10) {
+    const gain = total - before;
+    const factor = Math.max(0.1, 20 / this.level);
+    const removed = Math.floor(gain * (1 - factor));
+    if (removed > 0) {
+      this.xp -= removed;
+      while (this.xp < 0 && this.level > 1) { this.xp += 100; this.level -= 1; }
+      if (this.xp < 0) this.xp = 0;
+    }
+  }
+  if (capLoaded && this.level >= cap) { this.level = cap; this.xp = 0; }
+  const res = await oldUserSave.apply(this, args);
+  xpTracker.set(this.telegramId, this.level * 100 + this.xp);
+  return res;
+};
+
+// Profile shows the real cap
+const oldProfileText = profileText;
+profileText = function (u) {
+  return oldProfileText(u)
+    .replace(`Level: *${u.level}/100*`, `Level: *${u.level}/${levelCapOf(u.telegramId)}*`)
+    .replace('⚪ *Hunter*', `⚪ *Hunter*\n👑 Title: *${titleOf(u)}*`);
+};
+
+// Monster levels
+const monsterLv = xp => Math.max(1, Math.round(Math.sqrt(xp || 20)));
+const oldHuntText = huntText;
+huntText = function (user, f, log) {
+  return oldHuntText(user, f, log).replace(`*${f.name}*`, `*${f.name}* Lv.${monsterLv(f.xp)}`);
+};
+const oldDungeonText = dungeonText;
+dungeonText = function (user, f, log) {
+  return oldDungeonText(user, f, log).replace(`*${f.monster}*`, `*${f.monster}* Lv.${Math.max(1, f.dungeon.req + f.floor - 1)}`);
+};
+const oldGateText = gateText;
+gateText = function (user, f, extra) {
+  return oldGateText(user, f, extra).replace(f.monster, `${f.monster} Lv.${gates[f.rank].req + f.floor}`);
+};
+
+// ===== SYSTEM WINDOW (Solo Leveling style) =====
+systemKeyboard = function () {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('📋 Daily Quest', 'sys_quest'), Markup.button.callback('💪 Train', 'sys_train')],
+    [Markup.button.callback('💥 STR +', 'sys_str'), Markup.button.callback('❤️ VIT +', 'sys_vit')],
+    [Markup.button.callback('⚡ AGI +', 'sys_agi'), Markup.button.callback('🔮 INT +', 'sys_int')],
+    [Markup.button.callback('👁️ SENSE +', 'sys_sense'), Markup.button.callback('🌀 MP +', 'sys_mp')],
+    [Markup.button.callback('❄️ Frost Monarch Quest', 'monarch_start')]
+  ]);
+};
+systemText = async function (ctx) {
+  const user = await getUser(ctx);
+  const s = getSystem(ctx.from.id);
+  const e = getExtra(ctx.from.id);
+  const c = getCap(ctx.from.id);
+  const fatigue = s.done ? 0 : s.progress * 15;
+  return `[NOTIFICATION]\n` +
+    `━━━━━━━━━━━━━━━\n` +
+    `        STATUS\n` +
+    `━━━━━━━━━━━━━━━\n` +
+    `NAME: ${user.username}\n` +
+    `LEVEL: ${user.level} / ${levelCapOf(ctx.from.id)}\n` +
+    `CLASS: ${user.className}\n` +
+    `TITLE: ${titleOf(user)}\n` +
+    `HP: ${user.hp} / ${user.maxHp}\n` +
+    `MP: ${user.mp} / ${user.maxMp}\n` +
+    `FATIGUE: ${fatigue}\n` +
+    `━━━━━━━━━━━━━━━\n` +
+    `STRENGTH: ${user.attack}      VITALITY: ${user.maxHp}\n` +
+    `AGILITY: ${e.agility}      INTELLIGENCE: ${user.maxMp}\n` +
+    `SENSE: ${c.sense}\n` +
+    `━━━━━━━━━━━━━━━\n` +
+    `REMAINING POINTS: ${s.points}\n` +
+    `🪙 Gold: ${user.gold}  ✨ XP: ${user.xp}/100\n` +
+    `${c.demonHeart ? '🖤 Demon Heart: ACTIVE\n' : ''}` +
+    `📋 Daily Quest: ${s.done ? 'COMPLETE ✅' : s.progress + '/5 training'}\n` +
+    `${penaltyOwed.get(ctx.from.id) ? '⚠️ PENALTY QUEST ACTIVE: /penalty' : ''}`;
+};
+const oldAllocate = allocate;
+allocate = async function (ctx, type) {
+  if (type !== 'sense') return oldAllocate(ctx, type);
+  await ctx.answerCbQuery();
+  const s = getSystem(ctx.from.id);
+  if (s.points <= 0) return ctx.reply('[NOTIFICATION]\nNo stat points available.');
+  const c = getCap(ctx.from.id);
+  s.points -= 1; c.sense += 1;
+  return ctx.reply(`[NOTIFICATION]\n👁️ Sense increased!\nSense: ${c.sense}\n📊 Points left: ${s.points}`);
+};
+bot.action('sys_sense', ctx => allocate(ctx, 'sense'));
+
+// ===== FROST MONARCH QUEST =====
+const monarchFights = new Map();
+function monarchKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('⚔️ Attack', 'monarch_attack')],
+    [Markup.button.callback('✨ Skill', 'monarch_skill')]
+  ]);
+}
+async function startMonarch(ctx) {
+  const user = await getUser(ctx);
+  const c = getCap(ctx.from.id);
+  if (c.capUnlocked) return ctx.reply('[NOTIFICATION]\nYou have already defeated the Frost Monarch.\nLevel cap: 200');
+  if (user.level < 100) return ctx.reply(`[NOTIFICATION]\n❄️ FROST MONARCH QUEST\n\n🔒 Requires Level 100.\nYou are Lv.${user.level}.\n\nReach the cap, then return, Player.`);
+  monarchFights.set(ctx.from.id, { bossHp: 4000, bossMaxHp: 4000, hp: user.maxHp, mp: user.maxMp, revived: false });
+  return ctx.reply(
+    `[WARNING]\n❄️ You have entered the domain of the Frost Monarch.\n\n` +
+    `👑 Frost Monarch Lv.100\n❤️ HP: 4000/4000\n\n` +
+    `👤 ${user.username} Lv.${user.level}\n❤️ HP: ${user.maxHp}/${user.maxHp}\n🔮 MP: ${user.mp}/${user.maxMp}\n\n` +
+    `Defeat him to break your level cap: 100 → 200`,
+    monarchKeyboard()
+  );
+}
+bot.command('monarch', startMonarch);
+bot.action('monarch_start', async (ctx) => { await ctx.answerCbQuery(); return startMonarch(ctx); });
+async function monarchMove(ctx, useSkill) {
+  await ctx.answerCbQuery();
+  const f = monarchFights.get(ctx.from.id);
+  if (!f) return ctx.reply('No Monarch fight. Use /monarch');
+  const user = await getUser(ctx);
+  const c = getCap(ctx.from.id);
+  let dmg = user.attack + Math.floor(Math.random() * 15);
+  let move = '⚔️ Attack';
+  if (useSkill) {
+    const skill = skills[user.className];
+    if (f.mp < skill.mp) return ctx.reply(`🔮 Not enough MP! Need ${skill.mp}.`);
+    f.mp -= skill.mp;
+    dmg = Math.floor(user.attack * skill.mult) + Math.floor(Math.random() * 15);
+    move = `✨ ${skill.name}`;
+  }
+  f.bossHp -= dmg;
+  if (f.bossHp <= 0) {
+    monarchFights.delete(ctx.from.id);
+    c.capUnlocked = true;
+    c.title = 'Frost Monarch Slayer';
+    user.hp = Math.max(1, f.hp); user.mp = f.mp; user.gold += 5000;
+    await user.save();
+    return ctx.reply(
+      `[NOTIFICATION]\n👑 FROST MONARCH DEFEATED!\n${move} dealt ${dmg} damage!\n\n` +
+      `🎉 Your level cap has increased!\n⭐ 100 → 200\n` +
+      `👑 Title acquired: Frost Monarch Slayer\n🪙 +5000 Gold\n\n` +
+      `Arise, Player. The path to Lv.200 is open.`
+    );
+  }
+  const bossDmg = 70 + Math.floor(Math.random() * 40);
+  f.hp -= bossDmg;
+  if (f.hp <= 0 && !f.revived) {
+    f.revived = true;
+    c.demonHeart = true;
+    f.hp = user.maxHp; f.mp = user.maxMp;
+    return ctx.reply(
+      `💀 You died.\n\n[NOTIFICATION]\n🖤 You have acquired: DEMON HEART\n` +
+      `The Demon Heart beats in your chest...\n❤️ HP and 🔮 MP fully restored!\n\n` +
+      `👑 Frost Monarch HP: ${f.bossHp}/${f.bossMaxHp}\n❤️ Your HP: ${f.hp}/${user.maxHp}`,
+      monarchKeyboard()
+    );
+  }
+  if (f.hp <= 0) {
+    monarchFights.delete(ctx.from.id);
+    c.demonHeart = false;
+    user.hp = 1; user.mp = f.mp;
+    await user.save();
+    return ctx.reply('💀 The Frost Monarch killed you again.\nThe Demon Heart has shattered.\nHeal up and use /monarch to try again.');
+  }
+  return ctx.reply(
+    `${move} dealt ${dmg} damage!\n❄️ Frost Monarch dealt ${bossDmg} damage!\n\n` +
+    `👑 Frost Monarch Lv.100\n❤️ HP: ${f.bossHp}/${f.bossMaxHp}\n\n` +
+    `👤 ${user.username}\n❤️ HP: ${f.hp}/${user.maxHp}\n🔮 MP: ${f.mp}/${user.maxMp}`,
+    monarchKeyboard()
+  );
+}
+bot.action('monarch_attack', ctx => monarchMove(ctx, false));
+bot.action('monarch_skill', ctx => monarchMove(ctx, true));
