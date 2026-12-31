@@ -3065,3 +3065,126 @@ async function chooseJob(ctx, className) {
 }
 bot.action('job_necro', ctx => chooseJob(ctx, 'Necromancer'));
 bot.action('job_monarch', ctx => chooseJob(ctx, 'Shadow Monarch'));
+// ===== UPDATE 3A: STORY CHAPTERS =====
+const StoryData = mongoose.model('StoryData', new mongoose.Schema({
+  telegramId: { type: Number, unique: true },
+  chapter: { type: Number, default: 0 }
+}));
+const storyCache = new Map();
+StoryData.find().then(rows => rows.forEach(r =>
+  storyCache.set(r.telegramId, r.chapter))).catch(() => {});
+const chapters = [
+  { name: 'The Weakest Hunter', enemy: 'Stone Statue', req: 1, waves: 2, gold: 200, xp: 50 },
+  { name: 'Double Dungeon', enemy: 'God Statue', req: 5, waves: 3, gold: 400, xp: 100 },
+  { name: 'Instant Dungeon', enemy: 'Steel-Fanged Lycan', req: 10, waves: 3, gold: 700, xp: 150 },
+  { name: 'The Poisoned Swamp', enemy: 'Swamp Naga', req: 15, waves: 3, gold: 1000, xp: 200 },
+  { name: 'Job Change', enemy: 'Knight', req: 20, waves: 4, gold: 1500, xp: 300 },
+  { name: 'Red Gate', enemy: 'Ice Bear', req: 30, waves: 4, gold: 2500, xp: 400 },
+  { name: 'Demon Castle', enemy: 'Demon Noble', req: 40, waves: 4, gold: 4000, xp: 600 },
+  { name: 'Jeju Island', enemy: 'Ant Soldier', req: 55, waves: 5, gold: 6000, xp: 900 },
+  { name: 'The Ant King', enemy: 'Beru, Ant King', req: 70, waves: 3, gold: 10000, xp: 1400 },
+  { name: 'Monarchs War', enemy: 'Beast Monarch', req: 85, waves: 3, gold: 20000, xp: 2500 }
+];
+const storyFights = new Map();
+async function showStory(ctx) {
+  const user = await getUser(ctx);
+  const idx = storyCache.get(ctx.from.id) || 0;
+  if (idx >= chapters.length)
+    return ctx.reply('📖 STORY COMPLETE\nYou have finished every chapter, Player.\nMore chapters coming soon.');
+  const c = chapters[idx];
+  const locked = user.level < c.req;
+  return ctx.reply(
+    `📖 STORY MODE\n\nChapter ${idx + 1}: ${c.name}\n` +
+    `👹 Enemy: ${c.enemy}\n🌊 Waves: ${c.waves}\n` +
+    `⭐ Required: Lv.${c.req} (You: Lv.${user.level})\n` +
+    `🎁 Reward: 🪙 ${c.gold} gold, ✨ ${c.xp} XP\n` +
+    (locked ? `\n🔒 Reach Lv.${c.req} to continue the story.` : ''),
+    locked ? undefined : Markup.inlineKeyboard([
+      [Markup.button.callback(`▶️ Start Chapter ${idx + 1}`, 'story_start')]
+    ])
+  );
+}
+bot.command('story', showStory);
+bot.action('story_start', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  const idx = storyCache.get(ctx.from.id) || 0;
+  const c = chapters[idx];
+  if (!c || user.level < c.req) return ctx.reply('🔒 This chapter is locked.');
+  const hp = 200 + c.req * 25;
+  storyFights.set(ctx.from.id, {
+    idx, wave: 1, hp: user.hp, mp: user.mp,
+    enemyHp: hp, enemyMax: hp, atk: 12 + c.req
+  });
+  return ctx.reply(
+    `📖 Chapter ${idx + 1}: ${c.name}\nWave 1/${c.waves}\n\n` +
+    `👹 ${c.enemy} Lv.${c.req}\n❤️ HP: ${hp}/${hp}\n\n` +
+    `👤 ${user.username}\n❤️ HP: ${user.hp}/${user.maxHp}\n🔮 MP: ${user.mp}/${user.maxMp}`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback('⚔️ Attack', 'story_attack')],
+      [Markup.button.callback('✨ Skill', 'story_skill')]
+    ])
+  );
+});
+async function storyMove(ctx, useSkill) {
+  await ctx.answerCbQuery();
+  const f = storyFights.get(ctx.from.id);
+  if (!f) return ctx.reply('No story fight. Use /story');
+  const user = await getUser(ctx);
+  const c = chapters[f.idx];
+  let dmg = user.attack + Math.floor(Math.random() * 12);
+  let move = '⚔️ Attack';
+  if (useSkill) {
+    const skill = skills[user.className];
+    if (f.mp < skill.mp) return ctx.reply(`🔮 Not enough MP! Need ${skill.mp}.`);
+    f.mp -= skill.mp;
+    dmg = Math.floor(user.attack * skill.mult) + Math.floor(Math.random() * 12);
+    move = `✨ ${skill.name}`;
+  }
+  f.enemyHp -= dmg;
+  if (f.enemyHp <= 0) {
+    if (f.wave >= c.waves) {
+      storyFights.delete(ctx.from.id);
+      storyCache.set(ctx.from.id, f.idx + 1);
+      await StoryData.findOneAndUpdate(
+        { telegramId: ctx.from.id }, { chapter: f.idx + 1 }, { upsert: true });
+      user.hp = Math.max(1, f.hp); user.mp = f.mp;
+      user.gold += c.gold; user.xp += c.xp;
+      await user.save();
+      return ctx.reply(
+        `📖 CHAPTER ${f.idx + 1} COMPLETE!\n${c.name}\n\n` +
+        `🪙 +${c.gold} Gold\n✨ +${c.xp} XP\n\nUse /story for the next chapter.`);
+    }
+    f.wave += 1;
+    f.enemyMax = Math.floor(f.enemyMax * 1.35);
+    f.enemyHp = f.enemyMax;
+    f.atk = Math.floor(f.atk * 1.2);
+    return ctx.reply(
+      `${move} dealt ${dmg}! ✅ Wave cleared!\n\n` +
+      `📖 Chapter ${f.idx + 1}: ${c.name}\nWave ${f.wave}/${c.waves}\n` +
+      `👹 ${c.enemy}\n❤️ HP: ${f.enemyHp}/${f.enemyMax}\n` +
+      `👤 ${user.username}\n❤️ HP: ${f.hp}/${user.maxHp}\n🔮 MP: ${f.mp}/${user.maxMp}`,
+      Markup.inlineKeyboard([
+        [Markup.button.callback('⚔️ Attack', 'story_attack')],
+        [Markup.button.callback('✨ Skill', 'story_skill')]
+      ]));
+  }
+  const enemyDmg = f.atk + Math.floor(Math.random() * 8);
+  f.hp -= enemyDmg;
+  if (f.hp <= 0) {
+    storyFights.delete(ctx.from.id);
+    user.hp = 1; user.mp = f.mp;
+    await user.save();
+    return ctx.reply(`💀 You died in Chapter ${f.idx + 1}: ${c.name}.\nHeal and use /story to retry.`);
+  }
+  return ctx.reply(
+    `${move} dealt ${dmg}!\n🩸 ${c.enemy} dealt ${enemyDmg}!\n\n` +
+    `👹 ${c.enemy}\n❤️ HP: ${f.enemyHp}/${f.enemyMax}\n` +
+    `👤 ${user.username}\n❤️ HP: ${f.hp}/${user.maxHp}\n🔮 MP: ${f.mp}/${user.maxMp}`,
+    Markup.inlineKeyboard([
+      [Markup.button.callback('⚔️ Attack', 'story_attack')],
+      [Markup.button.callback('✨ Skill', 'story_skill')]
+    ]));
+}
+bot.action('story_attack', ctx => storyMove(ctx, false));
+bot.action('story_skill', ctx => storyMove(ctx, true));
