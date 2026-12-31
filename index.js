@@ -2733,3 +2733,335 @@ async function monarchMove(ctx, useSkill) {
 }
 bot.action('monarch_attack', ctx => monarchMove(ctx, false));
 bot.action('monarch_skill', ctx => monarchMove(ctx, true));
+// ===== NOXEN UPDATE 2: Shadows, Penalty Zone, Job Change, Shop, Fatigue =====
+const FeatData = mongoose.model('FeatData', new mongoose.Schema({
+  telegramId: { type: Number, unique: true },
+  shadows: { type: [String], default: [] },
+  keys: { type: Number, default: 0 },
+  fatigue: { type: Number, default: 0 },
+  lastRest: { type: Number, default: 0 }
+}));
+const featCache = new Map();
+FeatData.find().then(rows => rows.forEach(r => featCache.set(r.telegramId, {
+  shadows: r.shadows, keys: r.keys, fatigue: r.fatigue, lastRest: r.lastRest
+}))).catch(err => console.error(err));
+function getFeat(id) {
+  if (!featCache.has(id)) featCache.set(id, { shadows: [], keys: 0, fatigue: 0, lastRest: 0 });
+  return featCache.get(id);
+}
+setInterval(async () => {
+  for (const [id, f] of featCache) {
+    await FeatData.findOneAndUpdate({ telegramId: id }, f, { upsert: true }).catch(() => {});
+  }
+}, 5000);
+
+// Title + shadow bonuses, fatigue penalty (applied on load, removed on save)
+function titleBonus(id) {
+  const t = titleOf({ telegramId: id, level: 0 });
+  if (t === 'Frost Monarch Slayer') return 50;
+  if (t === 'Monarch Candidate') return 30;
+  if (t === "Shadow Monarch's Heir") return 20;
+  if (t === 'One Who Overcame Adversity') return 10;
+  if (t === 'Wolf Assassin') return 5;
+  return 0;
+}
+function shadowPower(id) {
+  const total = getFeat(id).shadows.reduce((sum, s) => sum + (parseInt(s.split('|')[2]) || 0), 0);
+  return Math.min(150, total);
+}
+const oldGetUser2 = getUser;
+getUser = async function (ctx) {
+  const u = await oldGetUser2(ctx);
+  if (u && !u.__bonusApplied) {
+    const f = getFeat(u.telegramId);
+    const fatiguePenalty = Math.floor(u.attack * Math.min(0.5, f.fatigue / 200));
+    const bonus = shadowPower(u.telegramId) + titleBonus(u.telegramId) - fatiguePenalty;
+    u.attack = Math.max(1, u.attack + bonus);
+    u.__bonusApplied = bonus;
+  }
+  return u;
+};
+const oldSave2 = User.prototype.save;
+User.prototype.save = async function (...args) {
+  const bonus = this.__bonusApplied || 0;
+  if (bonus) this.attack -= bonus;
+  const res = await oldSave2.apply(this, args);
+  if (bonus) this.attack += bonus;
+  return res;
+};
+
+// System window extras: anime daily quest, real fatigue, shadows, keys
+const oldSystemText2 = systemText;
+systemText = async function (ctx) {
+  let text = await oldSystemText2(ctx);
+  const s = getSystem(ctx.from.id);
+  const f = getFeat(ctx.from.id);
+  const stages = ['Push-ups: 0/100', 'Push-ups: 100/100 ✅ Sit-ups: 0/100',
+    'Sit-ups: 100/100 ✅ Squats: 0/100', 'Squats: 100/100 ✅ Run: 0/10km',
+    'Run: 10/10km ✅', 'ALL COMPLETE ✅'];
+  text = text.replace(/FATIGUE: \d+/, `FATIGUE: ${f.fatigue}`);
+  text = text.replace(/📋 Daily Quest:.*/, `📋 Daily Quest:\n${stages[Math.min(5, s.progress)]}`);
+  text += `\n🌑 Shadows: ${f.shadows.length}/20 (+${shadowPower(ctx.from.id)} ATK)` +
+    `\n🗝️ Instant Dungeon Keys: ${f.keys}`;
+  return text;
+};
+const oldSystemKeyboard2 = systemKeyboard;
+systemKeyboard = function () {
+  const kb = oldSystemKeyboard2();
+  kb.reply_markup.inline_keyboard.push(
+    [Markup.button.callback('🌑 Shadow Army', 'feat_shadows'), Markup.button.callback('🛒 System Shop', 'feat_shop')],
+    [Markup.button.callback('🗝️ Instant Dungeon', 'feat_key'), Markup.button.callback('😴 Rest', 'feat_rest')],
+    [Markup.button.callback('⚔️ Job Change Quest', 'feat_job'), Markup.button.callback('🏜️ Penalty Zone', 'feat_penalty')]
+  );
+  return kb;
+};
+
+// ===== ARISE / SHADOW EXTRACTION =====
+const lastKill = new Map();
+function trackKill(ctx, name, lv) {
+  lastKill.set(ctx.from.id, { name, lv, attempts: 3 });
+  ctx.reply(`[NOTIFICATION]\n🌑 Shadow extraction is possible on ${name} Lv.${lv}.\nAttempts remaining: 3`,
+    Markup.inlineKeyboard([[Markup.button.callback('🌑 ARISE', 'feat_arise')]])).catch(() => {});
+}
+function wrapMove(original, fightMap, nameOf, lvOf) {
+  return async function (ctx, action) {
+    const f = fightMap.get(ctx.from.id);
+    const name = f ? nameOf(f) : null;
+    const lv = f ? lvOf(f) : 1;
+    if (action === 'attack' || action === 'skill') {
+      const feat = getFeat(ctx.from.id);
+      feat.fatigue = Math.min(100, feat.fatigue + 2);
+    }
+    await original(ctx, action);
+    if (f && (action === 'attack' || action === 'skill') &&
+        f.enemyHp <= 0 && name) trackKill(ctx, name, lv);
+  };
+}
+huntMove = wrapMove(huntMove, fights, f => f.name, f => monsterLv(f.xp));
+dungeonMove = wrapMove(dungeonMove, dungeonFights, f => f.monster, f => f.dungeon.req + f.floor - 1);
+gateMove = wrapMove(gateMove, gateFights, f => f.monster, f => gates[f.rank].req + f.floor);
+async function doArise(ctx) {
+  const kill = lastKill.get(ctx.from.id);
+  if (!kill) return ctx.reply('[NOTIFICATION]\nNo shadow to extract. Defeat a monster first.');
+  const feat = getFeat(ctx.from.id);
+  if (feat.shadows.length >= 20) return ctx.reply('[NOTIFICATION]\nYour shadow army is full (20/20).');
+  const sense = getCap(ctx.from.id).sense;
+  const chance = Math.min(75, 45 + sense);
+  if (Math.random() * 100 < chance) {
+    const power = kill.lv * 2 + 5;
+    feat.shadows.push(`${kill.name}|${kill.lv}|${power}`);
+    lastKill.delete(ctx.from.id);
+    return ctx.reply(`🌑 ARISE!\n\n${kill.name} Lv.${kill.lv} has joined your shadow army!\n⚔️ +${power} ATK\n🌑 Shadows: ${feat.shadows.length}/20`);
+  }
+  kill.attempts -= 1;
+  if (kill.attempts <= 0) {
+    lastKill.delete(ctx.from.id);
+    return ctx.reply('[NOTIFICATION]\nShadow extraction has failed.\nThe shadow has returned to the void.');
+  }
+  return ctx.reply(`[NOTIFICATION]\nExtraction failed.\nAttempts remaining: ${kill.attempts}`,
+    Markup.inlineKeyboard([[Markup.button.callback('🌑 ARISE', 'feat_arise')]]));
+}
+bot.command('arise', doArise);
+bot.action('feat_arise', async (ctx) => { await ctx.answerCbQuery(); return doArise(ctx); });
+async function showShadows(ctx) {
+  const feat = getFeat(ctx.from.id);
+  if (!feat.shadows.length) return ctx.reply('🌑 Your shadow army is empty.\nDefeat monsters and use /arise.');
+  const list = feat.shadows.map((s, i) => {
+    const [name, lv, power] = s.split('|');
+    return `${i + 1}. 🌑 ${name} Lv.${lv} (+${power} ATK)`;
+  }).join('\n');
+  return ctx.reply(`🌑 SHADOW ARMY ${feat.shadows.length}/20\nTotal bonus: +${shadowPower(ctx.from.id)} ATK\n\n${list}`);
+}
+bot.command('shadows', showShadows);
+bot.action('feat_shadows', async (ctx) => { await ctx.answerCbQuery(); return showShadows(ctx); });
+
+// ===== REST / FATIGUE =====
+async function doRest(ctx) {
+  const feat = getFeat(ctx.from.id);
+  const wait = 3600000 - (Date.now() - feat.lastRest);
+  if (wait > 0) return ctx.reply(`😴 You rested recently. Rest again in ${Math.ceil(wait / 60000)} minutes.`);
+  const user = await getUser(ctx);
+  feat.fatigue = 0;
+  feat.lastRest = Date.now();
+  user.hp = Math.min(user.maxHp, user.hp + Math.floor(user.maxHp / 2));
+  user.mp = user.maxMp;
+  await user.save();
+  return ctx.reply('[NOTIFICATION]\n😴 You rested.\nFatigue: 0\n❤️ HP restored by 50%\n🔮 MP fully restored');
+}
+bot.command('rest', doRest);
+bot.action('feat_rest', async (ctx) => { await ctx.answerCbQuery(); return doRest(ctx); });
+
+// ===== SYSTEM SHOP =====
+function shopText(user, feat) {
+  return `[SYSTEM SHOP]\n🪙 Gold: ${user.gold}\n\n` +
+    `🧪 Potion: 100 gold (you have ${user.potions})\n` +
+    `🗝️ Instant Dungeon Key: 500 gold (you have ${feat.keys})\n` +
+    `⚔️ Random Weapon: 800 gold\n` +
+    `❤️ Vitality Elixir: 1000 gold (+20 Max HP)`;
+}
+function shopKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('🧪 Potion 100', 'shop_potion'), Markup.button.callback('🗝️ Key 500', 'shop_key')],
+    [Markup.button.callback('⚔️ Weapon 800', 'shop_weapon'), Markup.button.callback('❤️ Elixir 1000', 'shop_elixir')]
+  ]);
+}
+async function showShop(ctx) {
+  const user = await getUser(ctx);
+  return ctx.reply(shopText(user, getFeat(ctx.from.id)), shopKeyboard());
+}
+bot.command('shop', showShop);
+bot.action('feat_shop', async (ctx) => { await ctx.answerCbQuery(); return showShop(ctx); });
+async function buyItem(ctx, item) {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  const feat = getFeat(ctx.from.id);
+  const prices = { potion: 100, key: 500, weapon: 800, elixir: 1000 };
+  if (user.gold < prices[item]) return ctx.reply(`🪙 Not enough gold! Need ${prices[item]}, you have ${user.gold}.`);
+  user.gold -= prices[item];
+  let msg = '';
+  if (item === 'potion') { user.potions += 1; msg = `🧪 Potion bought! Potions: ${user.potions}`; }
+  if (item === 'key') { feat.keys += 1; msg = `🗝️ Instant Dungeon Key bought! Keys: ${feat.keys}\nUse /keydungeon`; }
+  if (item === 'weapon') {
+    const w = weapons[Math.floor(Math.random() * weapons.length)];
+    user.inventory.push(w.name);
+    msg = `⚔️ You got ${w.name} (+${w.atk} ATK)!\nEquip it: /equip ${w.name}`;
+  }
+  if (item === 'elixir') { user.maxHp += 20; user.hp += 20; msg = `❤️ Max HP increased! Max HP: ${user.maxHp}`; }
+  await user.save();
+  return ctx.reply(`[NOTIFICATION]\n${msg}\n🪙 Gold left: ${user.gold}`);
+}
+bot.action('shop_potion', ctx => buyItem(ctx, 'potion'));
+bot.action('shop_key', ctx => buyItem(ctx, 'key'));
+bot.action('shop_weapon', ctx => buyItem(ctx, 'weapon'));
+bot.action('shop_elixir', ctx => buyItem(ctx, 'elixir'));
+
+// ===== GENERIC FIGHTS: Penalty Zone, Job Change, Instant Dungeon =====
+skills['Necromancer'] = { name: 'Shadow Strike', mp: 20, mult: 2.2 };
+skills['Shadow Monarch'] = { name: "Monarch's Domain", mp: 35, mult: 3 };
+const featFights = new Map();
+function featKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('⚔️ Attack', 'feat_attack')],
+    [Markup.button.callback('✨ Skill', 'feat_skill')]
+  ]);
+}
+function featFightText(user, f, log) {
+  return `${log ? log + '\n\n' : ''}${f.title}\nWave ${f.wave}/${f.maxWave}\n\n` +
+    `👹 ${f.enemy} Lv.${f.enemyLv}\n❤️ HP: ${Math.max(0, f.enemyHp)}/${f.enemyMax}\n\n` +
+    `👤 ${user.username} Lv.${user.level}\n❤️ HP: ${f.hp}/${user.maxHp}\n🔮 MP: ${f.mp}/${user.maxMp}`;
+}
+async function startFeatFight(ctx, type) {
+  const user = await getUser(ctx);
+  const feat = getFeat(ctx.from.id);
+  if (user.className === 'None') return ctx.reply('Use /start to choose a class first.');
+  if (type === 'penalty' && !penaltyOwed.get(ctx.from.id))
+    return ctx.reply('[NOTIFICATION]\nNo penalty quest active. Complete your daily quest, Player.');
+  if (type === 'job') {
+    if (user.level < 30) return ctx.reply(`[NOTIFICATION]\n⚔️ JOB CHANGE QUEST\n🔒 Requires Level 30. You are Lv.${user.level}.`);
+    if (user.className === 'Necromancer' || user.className === 'Shadow Monarch')
+      return ctx.reply('[NOTIFICATION]\nYou have already completed the Job Change Quest.');
+  }
+  if (type === 'key') {
+    if (feat.keys <= 0) return ctx.reply('🗝️ You have no Instant Dungeon Key.\nBuy one in /shop for 500 gold.');
+    feat.keys -= 1;
+  }
+  const setups = {
+    penalty: { title: '🏜️ PENALTY ZONE', maxWave: 5, enemy: 'Poison-Fanged Desert Centipede', baseHp: 150, baseAtk: 18 },
+    job: { title: '⚔️ JOB CHANGE QUEST', maxWave: 4, enemy: 'Knight', baseHp: 400, baseAtk: 30 },
+    key: { title: '🗝️ INSTANT DUNGEON', maxWave: 5, enemy: 'Steel-Fanged Lycan', baseHp: 250, baseAtk: 22 }
+  };
+  const s = setups[type];
+  const f = {
+    type, title: s.title, wave: 1, maxWave: s.maxWave,
+    hp: user.hp, mp: user.mp,
+    enemy: s.enemy, enemyLv: user.level,
+    enemyMax: s.baseHp + user.level * 15, enemyHp: s.baseHp + user.level * 15,
+    atk: s.baseAtk + user.level
+  };
+  featFights.set(ctx.from.id, f);
+  const intro = type === 'penalty'
+    ? '[WARNING]\nYou failed the daily quest.\nYou have been transferred to the Penalty Zone.\nSurvive.\n\n'
+    : type === 'job'
+    ? '[NOTIFICATION]\n⚔️ JOB CHANGE QUEST has begun.\nDefeat the knights. Igris awaits at the end.\n\n'
+    : '[NOTIFICATION]\n🗝️ The key glows. A gate opens before you...\n\n';
+  return ctx.reply(intro + featFightText(user, f), featKeyboard());
+}
+bot.command('penaltyzone', ctx => startFeatFight(ctx, 'penalty'));
+bot.command('jobchange', ctx => startFeatFight(ctx, 'job'));
+bot.command('keydungeon', ctx => startFeatFight(ctx, 'key'));
+bot.action('feat_penalty', async (ctx) => { await ctx.answerCbQuery(); return startFeatFight(ctx, 'penalty'); });
+bot.action('feat_job', async (ctx) => { await ctx.answerCbQuery(); return startFeatFight(ctx, 'job'); });
+bot.action('feat_key', async (ctx) => { await ctx.answerCbQuery(); return startFeatFight(ctx, 'key'); });
+async function featMove(ctx, useSkill) {
+  await ctx.answerCbQuery();
+  const f = featFights.get(ctx.from.id);
+  if (!f) return ctx.reply('No fight active.');
+  const user = await getUser(ctx);
+  const feat = getFeat(ctx.from.id);
+  feat.fatigue = Math.min(100, feat.fatigue + 2);
+  let dmg = user.attack + Math.floor(Math.random() * 12);
+  let move = '⚔️ Attack';
+  if (useSkill) {
+    const skill = skills[user.className];
+    if (f.mp < skill.mp) return ctx.reply(`🔮 Not enough MP! Need ${skill.mp}.`);
+    f.mp -= skill.mp;
+    dmg = Math.floor(user.attack * skill.mult) + Math.floor(Math.random() * 12);
+    move = `✨ ${skill.name}`;
+  }
+  f.enemyHp -= dmg;
+  if (f.enemyHp <= 0) {
+    trackKill(ctx, f.enemy, f.enemyLv);
+    if (f.wave >= f.maxWave) {
+      featFights.delete(ctx.from.id);
+      user.hp = Math.max(1, f.hp); user.mp = f.mp;
+      if (f.type === 'penalty') {
+        penaltyOwed.delete(ctx.from.id);
+        user.gold += 300; user.xp += 50;
+        await user.save();
+        return ctx.reply('[NOTIFICATION]\n🏜️ You survived the Penalty Zone.\nPenalty cleared.\n🪙 +300 Gold\n✨ +50 XP');
+      }
+      if (f.type === 'key') {
+        const gold = 800 + user.level * 20;
+        user.gold += gold; user.xp += 150; feat.keys += 1;
+        await user.save();
+        return ctx.reply(`[NOTIFICATION]\n🗝️ INSTANT DUNGEON CLEARED!\n🪙 +${gold} Gold\n✨ +150 XP\n🗝️ +1 Key dropped!`);
+      }
+      await user.save();
+      return ctx.reply(
+        '[NOTIFICATION]\n👑 IGRIS DEFEATED!\n\n⚔️ JOB CHANGE COMPLETE\nChoose your hidden class:',
+        Markup.inlineKeyboard([
+          [Markup.button.callback('🌑 Necromancer', 'job_necro')],
+          [Markup.button.callback('👑 Shadow Monarch', 'job_monarch')]
+        ])
+      );
+    }
+    f.wave += 1;
+    const isBoss = f.type === 'job' && f.wave === f.maxWave;
+    f.enemy = isBoss ? 'Blood-Red Commander Igris' : f.enemy;
+    f.enemyLv = user.level + f.wave;
+    f.enemyMax = Math.floor(f.enemyMax * (isBoss ? 2.2 : 1.3));
+    f.enemyHp = f.enemyMax;
+    f.atk = Math.floor(f.atk * 1.2);
+    return ctx.reply(featFightText(user, f, `${move} dealt ${dmg}! ✅ Wave cleared!`), featKeyboard());
+  }
+  const enemyDmg = f.atk + Math.floor(Math.random() * 8);
+  f.hp -= enemyDmg;
+  if (f.hp <= 0) {
+    featFights.delete(ctx.from.id);
+    user.hp = 1; user.mp = f.mp;
+    await user.save();
+    return ctx.reply(`💀 You died in ${f.title} on wave ${f.wave}.\nHeal and try again.`);
+  }
+  return ctx.reply(featFightText(user, f, `${move} dealt ${dmg}!\n🩸 ${f.enemy} dealt ${enemyDmg}!`), featKeyboard());
+}
+bot.action('feat_attack', ctx => featMove(ctx, false));
+bot.action('feat_skill', ctx => featMove(ctx, true));
+async function chooseJob(ctx, className) {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  user.className = className;
+  await user.save();
+  return ctx.reply(`[NOTIFICATION]\n🎉 Hidden class acquired: ${className}!\n✨ Skill: ${skills[className].name} (${skills[className].mp} MP)\n\nArise.`);
+}
+bot.action('job_necro', ctx => chooseJob(ctx, 'Necromancer'));
+bot.action('job_monarch', ctx => chooseJob(ctx, 'Shadow Monarch'));
