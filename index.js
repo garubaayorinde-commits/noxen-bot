@@ -372,7 +372,22 @@ function bagText(user) {
     : '_None yet. Claim starter set in Equipment._') + '\n\n';
   text += '*🛡️ Armor*\n' + (gear('armor').length
     ?
-const questStages = [
+    gear('armor').map(gearLine).join('\n')
+    : '_None yet._') + '\n\n';
+  text += '*💍 Accessories*\n' +
+    (gear('accessory').length
+      ? gear('accessory').map(gearLine).join('\n')
+      : '_None yet._') + '\n\n';
+  text += '*🧪 Consumables*\n' +
+    (consumables.length
+      ? consumables.map(line).join('\n')
+      : '_None_') + '\n\n';
+  text += '*🪨 Materials*\n' +
+    (materials.length
+      ? materials.map(line).join('\n')
+      : '_None_');
+  return text;
+}const questStages = [
   'Push-ups: 0/100',
   'Push-ups: 100/100 ✅\nSit-ups: 0/100',
   'Sit-ups: 100/100 ✅\nSquats: 0/100',
