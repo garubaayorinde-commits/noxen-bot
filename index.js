@@ -878,8 +878,7 @@ bot.action('town_inn', async (ctx) => {
     'Cost: *20 Gold*\nYour gold: *' + user.gold + '*',
     { parse_mode: 'Markdown',
       ...Markup.inlineKeyboard([
-        [Markup.button.callback('🛏️ Rest (20 Gold)', '
-town_rest')],
+        [Markup.button.callback('🛏️ Rest (20 Gold)','town_rest')],
         [Markup.button.callback('⬅️ Back', 'play_menu')]]) })
       .catch(() => {});
 });
