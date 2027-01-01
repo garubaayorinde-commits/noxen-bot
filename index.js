@@ -879,7 +879,30 @@ bot.action('town_inn', async (ctx) => {
     { parse_mode: 'Markdown',
       ...Markup.inlineKeyboard([
         [Markup.button.callback('🛏️ Rest (20 Gold)', '
-const fights = new Map();
+town_rest')],
+        [Markup.button.callback('⬅️ Back', 'play_menu')]]) })
+      .catch(() => {});
+});
+bot.action('town_rest', async (ctx) => {
+  const user = await getUser(ctx);
+  if (user.gold < 20)
+    return ctx.answerCbQuery('Not enough gold!',
+      { show_alert: true });
+  user.gold -= 20;
+  const s = statsOf(user);
+  user.hp = s.maxHp;
+  user.mp = s.maxMp;
+  user.fatigue = 0;
+  await user.save();
+  await ctx.answerCbQuery('Fully rested!');
+  return ctx.editMessageText(
+    '🛏️ *Rested!*\n\n❤️ HP and MP fully restored.\n' +
+    '🪙 Gold: *' + user.gold + '*',
+    { parse_mode: 'Markdown',
+      ...Markup.inlineKeyboard([
+        [Markup.button.callback('⬅️ Back', 'play_menu')]]) })
+    .catch(() => {});
+});const fights = new Map();
 const lastKill = new Map();
 
 function fightKeyboard(user, prefix) {
