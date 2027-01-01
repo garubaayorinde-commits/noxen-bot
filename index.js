@@ -1501,3 +1501,170 @@ bot.command('rename', async (ctx) => {
   return ctx.reply('🌑 Renamed to *' + name + '*.',
     { parse_mode: 'Markdown' });
 });
+function playText(user) {
+  return '🎮 *PLAY*\n\n⭐ *' + user.username + '* Lv.' +
+    user.level + ' · ' + user.className + '\n' +
+    '❤️ ' + user.hp + '/' + statsOf(user).maxHp +
+    ' HP · 🪙 ' + user.gold + ' · 💎 ' + user.rubies;
+}
+function playKeyboard() {
+  return Markup.inlineKeyboard([
+    [Markup.button.callback('⚔️ Hunt', 'menu_hunt'),
+     Markup.button.callback('🌀 Gates', 'menu_gate')],
+    [Markup.button.callback('🏰 Dungeons', 'dungeon_list'),
+     Markup.button.callback('📖 Story', 'menu_story')],
+    [Markup.button.callback('📜 Daily Quest', 'feat_daily'),
+     Markup.button.callback('⚔️ Job Change', 'feat_job')],
+    [Markup.button.callback('🌑 Shadows', 'feat_shadows'),
+     Markup.button.callback('🎒 Bag', 'menu_bag')],
+    [Markup.button.callback('👤 Profile', 'menu_profile'),
+     Markup.button.callback('🛒 Shop', 'menu_shop')]
+  ]);
+}
+bot.command('play', async (ctx) => {
+  const user = await getUser(ctx);
+  return ctx.reply(playText(user),
+    { parse_mode: 'Markdown', ...playKeyboard() });
+});
+bot.action('play_menu', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(playText(user),
+    { parse_mode: 'Markdown', ...playKeyboard() })
+    .catch(() => {});
+});
+bot.action('menu_hunt', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  if (!requireClass(ctx, user)) return;
+  const m = monsters[Math.floor(Math.random() * monsters.length)];
+  const f = startFight(ctx, user, {
+    prefix: 'hunt', enemy: m.name, enemyLv: m.lv,
+    enemyHp: m.hp, enemyMaxHp: m.hp, atk: m.atk,
+    xp: m.xp, gold: m.gold,
+    header: '⚔️ *BATTLE* ⚔️\n\nA wild Lv.' + m.lv +
+      ' *' + m.name + '* appeared!',
+    runText: '🏃 You ran away safely.',
+    deathText: '💀 Defeated. 1 HP left. Use /heal'
+  });
+  return ctx.editMessageText(
+    fightText(user, f, ['⚔️ A wild *' + m.name + '* appeared!']),
+    { parse_mode: 'Markdown',
+      ...fightKeyboard(user, 'hunt') }).catch(() => {});
+});
+bot.action('menu_gate', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(gateText(user),
+    { parse_mode: 'Markdown', ...gateKeyboard(user) })
+    .catch(() => {});
+});
+bot.action('menu_bag', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(bagText(user),
+    { parse_mode: 'Markdown',
+      ...Markup.inlineKeyboard([
+        [Markup.button.callback('⬅️ Back', 'play_menu')]]) })
+    .catch(() => {});
+});
+bot.action('menu_profile', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(profileText(user),
+    { parse_mode: 'Markdown',
+      ...Markup.inlineKeyboard([
+        [Markup.button.callback('⬅️ Back', 'play_menu')]]) })
+    .catch(() => {});
+});
+
+const shopItems = [
+  { name: 'Health Potion', price: 50, emoji: '🧪' },
+  { name: 'Iron Sword', price: 300, emoji: '🗡️' },
+  { name: 'Steel Armor', price: 350, emoji: '🛡️' },
+  { name: 'Mana Ring', price: 400, emoji: '💍' }
+];
+function shopText(user) {
+  return '🛒 *SHOP*\n\n🪙 Gold: *' + user.gold + '*\n\n' +
+    shopItems.map((it, i) => (i + 1) + '. ' + it.emoji +
+      ' *' + it.name + '* · 🪙' + it.price).join('\n');
+}
+function shopKeyboard() {
+  const rows = shopItems.map((it, i) =>
+    [Markup.button.callback(
+      'Buy ' + it.emoji + ' ' + it.name + ' · 🪙' + it.price,
+      'buy_' + i)]);
+  rows.push([Markup.button.callback('⬅️ Back', 'play_menu')]);
+  return Markup.inlineKeyboard(rows);
+}
+bot.command('shop', async (ctx) => {
+  const user = await getUser(ctx);
+  return ctx.reply(shopText(user),
+    { parse_mode: 'Markdown', ...shopKeyboard() });
+});
+bot.action('menu_shop', async (ctx) => {
+  await ctx.answerCbQuery();
+  const user = await getUser(ctx);
+  return ctx.editMessageText(shopText(user),
+    { parse_mode: 'Markdown', ...shopKeyboard() })
+    .catch(() => {});
+});
+shopItems.forEach((it, i) => {
+  bot.action('buy_' + i, async (ctx) => {
+    const user = await getUser(ctx);
+    if (user.gold < it.price)
+      return ctx.answerCbQuery('Not enough gold!',
+        { show_alert: true });
+    user.gold -= it.price;
+    if (it.name === 'Health Potion') user.potions += 1;
+    else addItem(user, it.name, 1);
+    await user.save();
+    await ctx.answerCbQuery('Bought ' + it.name);
+    return ctx.editMessageText(
+      shopText(user) + '\n\n✅ Bought *' + it.name + '*',
+      { parse_mode: 'Markdown', ...shopKeyboard() })
+      .catch(() => {});
+  });
+});
+
+bot.command('leaderboard', async (ctx) => {
+  const top = await User.find({})
+    .sort({ level: -1, xp: -1 }).limit(10);
+  const text = '🏆 *LEADERBOARD*\n\n' +
+    (top.length
+      ? top.map((u, i) => (i + 1) + '. *' + u.username +
+          '* Lv.' + u.level + ' · ' + u.className).join('\n')
+      : '_No hunters yet._');
+  return ctx.reply(text, { parse_mode: 'Markdown' });
+});
+bot.command('help', async (ctx) => {
+  return ctx.reply(
+    '📜 *COMMANDS*\n\n' +
+    '/start - Choose class\n/play - Main menu\n' +
+    '/profile - Stats\n/hunt - Fight monster\n' +
+    '/gate - Enter a Gate\n/dungeons - 100 floors\n' +
+    '/story - Chapters\n/daily - Daily quest\n' +
+    '/jobchange - Hidden class\n/shadows - Shadow army\n' +
+    '/bag - Inventory\n/shop - Buy gear\n' +
+    '/heal - Restore HP/MP\n/leaderboard - Top hunters',
+    { parse_mode: 'Markdown' });
+});
+bot.catch((err, ctx) => {
+  console.error('Bot error:', err);
+  if (ctx) ctx.reply('⚠️ Something went wrong. Try again.')
+    .catch(() => {});
+});
+
+mongoose.connect(process.env.MONGO_URI)
+  .then(() => {
+    console.log('✅ MongoDB connected');
+    return bot.launch();
+  })
+  .then(() => console.log('🤖 Bot is running'))
+  .catch((err) => {
+    console.error('❌ Failed to start:', err);
+    process.exit(1);
+  });
+
+process.once('SIGINT', () => bot.stop('SIGINT'));
+process.once('SIGTERM', () => bot.stop('SIGTERM'));
